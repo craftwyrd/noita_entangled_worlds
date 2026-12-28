@@ -1,115 +1,169 @@
-## Noita Entangled Worlds - Play Noita not alone
+# Noita Entangled Worlds（craftwyrd 版）
 
-[<img src="https://img.shields.io/liberapay/patrons/bgkillas.svg?logo=liberapay">](https://liberapay.com/bgkillas/) for one of the 2 devs, the other dev does not have the means for donations due to his residence
+**简体中文** | [English](README.en.md)
 
-Noita Entangled Worlds is an online true coop multiplayer mod.
+Noita Entangled Worlds 是 Noita 的在线联机合作 mod，让你和朋友在同一个世界里一起冒险。
 
-What is synced as of now:
- - Players, their positions, health, perks and inventories
- - Wand usage
- - Item usage
- - Items in world (One player can throw a wand/potion/spell/item, another can pick it up)
- - Enemies and their attacks
- - Pixels of the grid world
- - Fungal shifts
- - Polymorphing
+本仓库 fork 自 [IntQuant/noita_entangled_worlds](https://github.com/IntQuant/noita_entangled_worlds)，从官方 v1.6.8 开始独立维护和发布。
 
-There is a video by nichelessone that showcases a recent version: https://www.youtube.com/watch?v=mMP-93-RTs0
+## 为什么有这个版本
 
-Discord server: [https://discord.gg/uAK7utvVWN](https://discord.gg/uAK7utvVWN)
+官方版本更新较慢，一些已知问题长期没有解决，中文体验也不完善。这个版本借助 AI 辅助开发，持续做较大幅度的改进，主要方向是：
 
-## Installation (provided by @stefnotch)
+- 解决官方仓库中遗留的 issue
+- 改进整体架构
+- 优化中文界面和说明
 
-Go to [releases](https://github.com/IntQuant/noita_entangled_worlds/releases) and download the latest `noita_proxy-win.zip` or `noita_proxy-linux.zip`, depending on your OS.
+### 目前与官方的区别
 
-Unpack it, and launch the proxy. Proxy is able to download and install the mod automatically.
+- 房主设置、语音设置和大厅选项支持中文，并重写了含义不清的中文说明
+- 程序更新和 mod 下载都使用本仓库的 release
 
-![image](https://github.com/user-attachments/assets/817cd204-1815-4834-803b-58761b21dc51)
+每个版本的具体改动见 [Releases](https://github.com/craftwyrd/noita_entangled_worlds/releases)。
 
-Then, start Noita, and enable the mod.
-1. In the "Mods" menu, enable unsafe mods.
-2. Then, enable the "Quant's Entangled Worlds" mod.
+> [!IMPORTANT]
+> **本版本不能与官方版本一起联机。** 所有玩家都要使用本仓库的同一个版本。
 
-![image](https://github.com/IntQuant/noita_entangled_worlds/assets/10220080/3a45f0ad-2ef1-4896-805c-1c1266e039c4)
+## 同步内容
 
-Now you're ready to start a server and have fun!
+- 玩家的位置、生命值、天赋和物品栏
+- 法杖和物品的使用
+- 世界中的物品（一名玩家扔出的法杖、药水、法术或物品，其他玩家可以捡起）
+- 敌人及其攻击
+- 世界中的像素
+- 真菌转化
+- 变形
 
-### Installation on MacOS (provided by @Ownezx and @Roenalt)
+## 安装
 
-1. Install a GOG copy of Noita using [portingkit](https://www.portingkit.com/) by following the guide given directly on the Noita entry page on portingkit with a few specific options in the "Advance Settings" step:
-   1. Set the Engine to "WS12WineKegworks10.0-battle.net"
-   2. Set the Operating System to "Windows 11". 
-2. After confirming that the game launch, open the folder where the game is installed and navigate to where the `noita.exe` is located (usually in "/Users/{User}/Applications/Noita.app/Contents/SharedSupport/prefix/drive_c/GOG Games/Noita") and add a shortcut to it in the sidebar of the Finder. 
-3. Go to [releases](https://github.com/IntQuant/noita_entangled_worlds/releases), download the latest `noita_proxy-macos.zip`.
-4. Unpack it and launch the proxy, it will ask to give the path to the `noita.exe` (that we save a shortcut to!). Once the path is given, the proxy will be able to download and install the mod automatically.
-5. Close the proxy, then launch it again via a terminal with the following command: `~/Applications/noita_proxy-macos/noita_proxy --launch-cmd '"/Users/{User}/Applications/Noita.app/Contents/MacOS/wineskinlauncher" --run "C:\GOG Games\Noita\noita.exe"'`
-6. Then you can enjoy the mod as usual, by enabling it in the "Mods" menu of Noita.
+1. 在 [Releases](https://github.com/craftwyrd/noita_entangled_worlds/releases) 下载适合你系统的压缩包：
 
-Note: The proxy must be launched via terminal with the command above every time you want to play multiplayer.
+   | 系统 | 文件 |
+   | --- | --- |
+   | Windows | `noita_proxy-win.zip` |
+   | Linux | `noita_proxy-linux.zip` |
+   | macOS（Apple 芯片） | `noita_proxy-macos-arm64.zip` |
+   | macOS（Intel） | `noita_proxy-macos-intel.zip` |
 
-## Installation on Linux with Lutris (provided by @merll002)
+2. 解压并运行 `noita_proxy`（下文称"代理"）。它会自动下载并安装 mod，无需手动下载 `quant.ew.zip`。
+3. 启动 Noita，在"Mods"菜单中先允许不安全的 mod，再启用"Quant's Entangled Worlds"。
 
-1. Install the GOG version of Noita through the lutris game installer:
-   <img width="596" height="64" alt="image" src="https://github.com/user-attachments/assets/dfc2f415-1557-4716-b3e2-c62aae941344" />
-2. Navigate to the directory where the proxy was downloaded
-3. Run the proxy by typing `./start.sh`
-4. Enable the mod (refer to main installation instructions)
-5. Done!
+![代理主界面](https://github.com/user-attachments/assets/817cd204-1815-4834-803b-58761b21dc51)
 
-## Connect using Steam
+![在 Noita 中启用 mod](https://github.com/IntQuant/noita_entangled_worlds/assets/10220080/3a45f0ad-2ef1-4896-805c-1c1266e039c4)
 
-In the Proxy window, click on "Create Lobby". Then, "Save lobby ID to clipboard". Send that ID to your friends, who can then *copy* it and press "Connect to lobby in clipboard".
+<details>
+<summary>从官方版本换过来</summary>
 
-![image](https://github.com/user-attachments/assets/45cf2be6-090c-4d83-aa6b-516d94748cc5)
+官方版本的自动更新只会更新到官方的新版本，所以第一次需要从本仓库手动下载代理。之后的更新会来自本仓库。
 
-After that, just start a new Noita game on everyone's PCs, and you should be in multiplayer mode :)
+</details>
 
-## When to press "New Game" and when to press "Continue"
+<details>
+<summary>macOS 安装步骤（由 @Ownezx 和 @Roenalt 提供）</summary>
 
- - "New Game" - you're joining a multiplayer run you haven't joined before.
- - "Continue" - you're reconnecting to a multiplayer run that you've joined before and hasn't ended yet.
+1. 使用 [Porting Kit](https://www.portingkit.com/) 安装 GOG 版 Noita。按照它的 Noita 页面上的指南操作，并在"Advance Settings"步骤中设置：
+   1. Engine 选择"WS12WineKegworks10.0-battle.net"
+   2. Operating System 选择"Windows 11"
+2. 确认游戏能启动后，打开 `noita.exe` 所在的文件夹（通常是 `/Users/{User}/Applications/Noita.app/Contents/SharedSupport/prefix/drive_c/GOG Games/Noita`），把它添加到访达边栏。
+3. 下载并解压适合你芯片的代理压缩包。
+4. 运行代理，按提示选择 `noita.exe`，代理会自动下载并安装 mod。
+5. 关闭代理，在终端中用以下命令重新启动（代理路径按实际解压位置修改）：
 
-Using the same save file for multiplayer and singleplayer isn't something that should be done.
+   ```bash
+   ~/Applications/noita_proxy-macos/noita_proxy --launch-cmd '"/Users/{User}/Applications/Noita.app/Contents/MacOS/wineskinlauncher" --run "C:\GOG Games\Noita\noita.exe"'
+   ```
 
-## Global perks
+6. 在 Noita 的"Mods"菜单中启用 mod。
 
-Some perks are perks and affect the entire world, and thus are shown for every player.
+以后每次联机都要用上面的命令启动代理。
 
-There are 11 global perks:
- - No More Shuffle
- - Unlimited Spells
- - Trick Blood Money
- - Gold is Forever
- - Greed
- - Trick Greed
- - Peace with Gods
- - Extra Item in Holy Mountain
- - More Love
- - More Hatred
- - More Blood
+</details>
 
-## Mods support
+<details>
+<summary>Linux + Lutris 安装步骤（由 @merll002 提供）</summary>
 
-[The mods listed here](https://docs.google.com/spreadsheets/d/1nMdqzrLCav_diXbNPB9RgxPcCQzDPgXdEv-klKWJyS0) have been tested by the community, it is publically editable so please add any untested mod with your findings
+1. 通过 Lutris 的游戏安装器安装 GOG 版 Noita：
 
+   <img width="596" height="64" alt="Lutris 中的 Noita 安装项" src="https://github.com/user-attachments/assets/dfc2f415-1557-4716-b3e2-c62aae941344" />
 
-## CLI connect
+2. 把本仓库的 [`scripts/start-linux.sh`](scripts/start-linux.sh) 放到代理所在的目录。
+3. 在该目录中运行 `bash start-linux.sh`。
+4. 按上面的主要步骤启用 mod。
 
-You can also connect via cli, just run `noita_proxy --lobby [steam_code/ip and port]`
+</details>
 
+## 开始联机
 
-## CLI host
+### 通过 Steam
 
-You can also host via cli, just run `noita_proxy --host [steam/port]`, "--host steam" will host a steam game and "--host 5123" or any port will host via ip at that port
+1. 房主在代理中点击"创建联机大厅"，再点击"将大厅 ID 保存到剪贴板"，把 ID 发给朋友。
+2. 朋友复制这个 ID，点击"连接到剪贴板中的大厅"。
+3. 所有人在 Noita 中开始新游戏。
 
-## Connecting via steam without steam version of game
+![通过 Steam 联机](https://github.com/user-attachments/assets/45cf2be6-090c-4d83-aa6b-516d94748cc5)
 
-There is a "Allow using steam networking even if you don't have the game on steam" checkbox in top left on main screen of proxy.
+没有 Steam 版游戏（例如使用 GOG 版）也可以使用 Steam 网络：在代理主界面勾选"即使你没有 Steam 版游戏……"选项，然后重启代理。所有玩家都需要勾选。
 
-## Thanks
+### 通过 IP
 
-Special thanks to:
- - Contributors.
- - @EvaisaDev for allowing to use code from Noita Arena mod.
- - @dextercd for NoitaPatcher.
- - Creators of other libraries used in this project.
+房主在"使用 IP 联机"中创建服务器，其他玩家输入房主的 IP 和端口进行连接。
+
+### 通过命令行
+
+```bash
+noita_proxy --host steam           # 创建 Steam 大厅
+noita_proxy --host 5123            # 在指定端口创建 IP 服务器
+noita_proxy --lobby <大厅代码>      # 连接 Steam 大厅
+noita_proxy --lobby <IP>:<端口>     # 连接 IP 服务器
+```
+
+### 选"新游戏"还是"继续"
+
+- **新游戏**：加入一局你没有参加过的联机游戏。
+- **继续**：重新连接一局你参加过、还没有结束的联机游戏。
+
+不要把同一个存档同时用于联机和单人游戏。
+
+## 全局天赋
+
+以下天赋会影响整个世界，因此所有玩家都会显示：
+
+- No More Shuffle
+- Unlimited Spells
+- Trick Blood Money
+- Gold is Forever
+- Greed
+- Trick Greed
+- Peace with Gods
+- Extra Item in Holy Mountain
+- More Love
+- More Hatred
+- More Blood
+
+## 与其他 mod 的兼容性
+
+社区维护了一份 [mod 兼容性表格](https://docs.google.com/spreadsheets/d/1nMdqzrLCav_diXbNPB9RgxPcCQzDPgXdEv-klKWJyS0)，任何人都可以补充测试结果。表格针对官方版本，在本版本中的表现可能不同。
+
+## 交流与反馈
+
+欢迎加入 QQ 群 **1137811029**，一起联机、交流或反馈问题：
+
+<img width="260" alt="QQ 群 1137811029 的二维码" src="noita_proxy/assets/qq_group.png" />
+
+- 遇到问题请在 QQ 群或[本仓库](https://github.com/craftwyrd/noita_entangled_worlds)反馈，不要把本版本的问题报告给官方。
+- 从源码构建请看 [contributing.md](contributing.md)。
+
+## 致谢
+
+本项目建立在官方项目的工作之上，感谢：
+
+- [IntQuant](https://github.com/IntQuant)、bgkillas 和所有官方项目的贡献者。你可以[在 Liberapay 上支持 bgkillas](https://liberapay.com/bgkillas/)。
+- @EvaisaDev，允许使用 Noita Arena mod 的代码。
+- @dextercd，NoitaPatcher 的作者。
+- @stefnotch，编写了最初的安装说明。
+- 本项目使用的其他库的作者。
+
+## 许可证
+
+沿用官方项目的 [MIT](LICENSE-MIT) 或 [Apache 2.0](LICENSE-APACHE) 双许可证。
