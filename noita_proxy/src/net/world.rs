@@ -28,6 +28,8 @@ use super::{
     omni::OmniPeerId,
 };
 
+#[cfg(test)]
+mod sync_tests;
 pub mod world_model;
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -134,6 +136,16 @@ pub(crate) enum WorldNetMessage {
     NotifyNewAuthority {
         chunk: ChunkCoord,
     },
+    // Host tells everyone that a chunk's authority disconnected without handing it over
+    AuthorityLost {
+        chunk: ChunkCoord,
+    },
+    // A listener's copy of a chunk whose authority was lost
+    SalvageChunk {
+        chunk: ChunkCoord,
+        chunk_data: ChunkData,
+        world_num: i32,
+    },
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -189,6 +201,12 @@ pub(crate) struct WorldManager {
     chunk_storage: FxHashMap<ChunkCoord, ChunkData>,
     /// Who is the current chunk authority.
     authority_map: FxHashMap<ChunkCoord, (OmniPeerId, u8)>,
+    /// Host only. Peers that `authority_map` no longer lists because a transfer
+    /// was started, but whose final chunk data hasn't reached us yet.
+    pending_handover: FxHashMap<ChunkCoord, FxHashSet<OmniPeerId>>,
+    /// Host only. Chunks whose authority disconnected, so storage is outdated
+    /// until some listener sends its copy.
+    orphaned: FxHashSet<ChunkCoord>,
     /// Chunk states, according to docs/distributed_world_sync.drawio
     chunk_state: FxHashMap<ChunkCoord, ChunkState>,
     emitted_messages: Vec<MessageRequest<WorldNetMessage>>,
@@ -272,6 +290,8 @@ impl WorldManager {
                     inbound_model: Default::default(),
                     outbound_model: Default::default(),
                     authority_map: Default::default(),
+                    pending_handover: Default::default(),
+                    orphaned: Default::default(),
                     chunk_storage,
                     chunk_state: Default::default(),
                     emitted_messages: Default::default(),
@@ -304,6 +324,8 @@ impl WorldManager {
                     inbound_model: Default::default(),
                     outbound_model: Default::default(),
                     authority_map: Default::default(),
+                    pending_handover: Default::default(),
+                    orphaned: Default::default(),
                     chunk_storage,
                     chunk_state: Default::default(),
                     emitted_messages: Default::default(),
@@ -650,6 +672,32 @@ impl WorldManager {
         updates
     }
 
+    /// Chunk contents as the current authority has them, if we are the
+    /// authority or listen to it. None if storage is newer than our models.
+    fn live_chunk_data(&self, chunk: ChunkCoord) -> Option<ChunkData> {
+        if self.is_storage_recent.contains(&chunk) {
+            return None;
+        }
+        match self.chunk_state.get(&chunk)? {
+            ChunkState::Authority { .. } => self.outbound_model.get_chunk_data(chunk),
+            ChunkState::Listening { .. } | ChunkState::WantToGetAuth { .. } => {
+                self.inbound_model.get_chunk_data(chunk)
+            }
+            _ => None,
+        }
+    }
+
+    /// Storage is only written when authority changes hands, so chunks that are
+    /// still in use have to be copied there before saving.
+    fn store_live_chunks(&mut self) {
+        let live: Vec<_> = self
+            .chunk_state
+            .keys()
+            .filter_map(|chunk| Some((*chunk, self.live_chunk_data(*chunk)?)))
+            .collect();
+        self.chunk_storage.extend(live);
+    }
+
     pub(crate) fn reset(&mut self) {
         self.inbound_model.reset();
         self.outbound_model.reset();
@@ -658,6 +706,12 @@ impl WorldManager {
         self.chunk_last_update.clear();
         self.chunk_state.clear();
         self.is_storage_recent.clear();
+        self.last_request_priority.clear();
+        self.pending_handover.clear();
+        self.orphaned.clear();
+        self.explosion_pointer.clear();
+        self.explosion_data.clear();
+        self.explosion_heap.clear();
     }
 
     pub(crate) fn get_emitted_msgs(&mut self) -> Vec<MessageRequest<WorldNetMessage>> {
@@ -707,6 +761,8 @@ impl WorldManager {
             None
         };
         self.authority_map.insert(chunk, (source, priority));
+        self.pending_handover.remove(&chunk);
+        self.orphaned.remove(&chunk);
         self.emit_msg(
             Destination::Peer(source),
             WorldNetMessage::GotAuthority {
@@ -725,6 +781,10 @@ impl WorldManager {
         current_authority: OmniPeerId,
     ) {
         self.authority_map.insert(chunk, (source, priority));
+        self.pending_handover
+            .entry(chunk)
+            .or_default()
+            .insert(current_authority);
         self.emit_msg(
             Destination::Peer(source),
             WorldNetMessage::GetAuthorityFrom {
@@ -869,6 +929,14 @@ impl WorldManager {
                 if world_num != self.world_num {
                     return;
                 }
+                let was_pending = self.finish_handover(chunk, source);
+                if priority.is_none()
+                    && !was_pending
+                    && self.authority_map.get(&chunk).map(|a| a.0) != Some(source)
+                {
+                    debug!("{source} sent outdated storage for {chunk:?}");
+                    return;
+                }
                 if let Some(chunk_data) = chunk_data {
                     let _ = self.tx.send((chunk, chunk_data.clone()));
                     self.chunk_storage.insert(chunk, chunk_data);
@@ -895,13 +963,26 @@ impl WorldManager {
                 if let Some(state) = self.authority_map.get(&chunk)
                     && state.0 != source
                 {
-                    debug!(
-                        "{source} sent RelinquishAuthority for {chunk:?}, but isn't currently an authority"
-                    );
+                    // The previous authority may leave before the new one gets
+                    // to ask it for the chunk. The transfer will fail, and the
+                    // new authority will be given whatever is in storage, so
+                    // this data must not be lost.
+                    if self.finish_handover(chunk, source)
+                        && let Some(chunk_data) = chunk_data
+                    {
+                        let _ = self.tx.send((chunk, chunk_data.clone()));
+                        self.chunk_storage.insert(chunk, chunk_data);
+                    } else {
+                        debug!(
+                            "{source} sent RelinquishAuthority for {chunk:?}, but isn't currently an authority"
+                        );
+                    }
                     return;
                 }
                 self.authority_map.remove(&chunk);
                 if let Some(chunk_data) = chunk_data {
+                    self.pending_handover.remove(&chunk);
+                    self.orphaned.remove(&chunk);
                     let _ = self.tx.send((chunk, chunk_data.clone()));
                     self.chunk_storage.insert(chunk, chunk_data);
                     self.emit_msg(
@@ -1173,59 +1254,94 @@ impl WorldManager {
                     debug!("Got notified of new authority, but not a listener");
                 }
             }
+            WorldNetMessage::AuthorityLost { chunk } => {
+                if let Some(chunk_data) = self.live_chunk_data(chunk) {
+                    self.emit_msg(
+                        Destination::Host,
+                        WorldNetMessage::SalvageChunk {
+                            chunk,
+                            chunk_data,
+                            world_num: self.world_num,
+                        },
+                    );
+                }
+                self.chunk_state.insert(chunk, ChunkState::UnloadPending);
+            }
+            WorldNetMessage::SalvageChunk {
+                chunk,
+                chunk_data,
+                world_num,
+            } => {
+                if !self.is_host {
+                    warn!("{} sent SalvageChunk to not-host.", source);
+                    return;
+                }
+                // Only the first copy counts, and only until someone is granted
+                // authority again.
+                if world_num == self.world_num && self.orphaned.remove(&chunk) {
+                    let _ = self.tx.send((chunk, chunk_data.clone()));
+                    self.chunk_storage.insert(chunk, chunk_data);
+                }
+            }
         }
+    }
+
+    /// Returns true if we were waiting for `source`'s final data for this chunk.
+    fn finish_handover(&mut self, chunk: ChunkCoord, source: OmniPeerId) -> bool {
+        let Some(peers) = self.pending_handover.get_mut(&chunk) else {
+            return false;
+        };
+        let was_pending = peers.remove(&source);
+        if peers.is_empty() {
+            self.pending_handover.remove(&chunk);
+        }
+        was_pending
     }
 
     /// Should be called when player disconnects.
     /// This frees up any authority that player had.
     pub(crate) fn handle_peer_left(&mut self, source: OmniPeerId) {
-        let mut to_remove = Vec::new();
-        for (c, chunk) in self.chunk_state.iter_mut() {
-            match chunk {
-                ChunkState::RequestAuthority { .. } => {}
-                ChunkState::WaitingForAuthority => {}
-                ChunkState::Listening { authority, .. } => {
-                    if authority == &source {
-                        to_remove.push(*c)
-                    }
+        // Chunks we were listening to are dealt with in AuthorityLost, which the
+        // host sends: our copy may be the most recent one left.
+        for chunk in self.chunk_state.values_mut() {
+            if let ChunkState::Authority {
+                listeners,
+                new_authority,
+                ..
+            } = chunk
+            {
+                if new_authority.map(|(p, _)| p == source).unwrap_or(false) {
+                    *new_authority = None;
                 }
-                ChunkState::Authority {
-                    listeners,
-                    new_authority,
-                    ..
-                } => {
-                    if new_authority.map(|(p, _)| p == source).unwrap_or(false) {
-                        *new_authority = None;
-                    }
-                    listeners.retain(|p| p != &source);
-                }
-                ChunkState::UnloadPending => {}
-                ChunkState::Transfer => {}
-                ChunkState::WantToGetAuth { authority, .. } => {
-                    if authority == &source {
-                        to_remove.push(*c)
-                    }
-                }
+                listeners.remove(&source);
             }
-        }
-        for c in to_remove {
-            self.chunk_state.remove(&c);
         }
         if !self.is_host {
             return;
         }
-        let mut pending_messages = Vec::new();
-
-        for (&chunk, peer) in self.authority_map.iter() {
-            if peer.0 == source {
-                info!("Removing authority from disconnected peer: {chunk:?}");
-                pending_messages.push(WorldNetMessage::ListenAuthorityRelinquished { chunk });
-            }
-        }
-        self.authority_map.retain(|_, peer| peer.0 != source);
-
-        for message in pending_messages {
-            self.emit_msg(Destination::Broadcast, message)
+        // Includes chunks that were being transferred from this peer: the
+        // transfer can't complete anymore.
+        let lost: FxHashSet<ChunkCoord> = self
+            .authority_map
+            .iter()
+            .filter(|(_, peer)| peer.0 == source)
+            .map(|(chunk, _)| *chunk)
+            .chain(
+                self.pending_handover
+                    .iter()
+                    .filter(|(_, peers)| peers.contains(&source))
+                    .map(|(chunk, _)| *chunk),
+            )
+            .collect();
+        for chunk in lost {
+            info!("Removing authority from disconnected peer: {chunk:?}");
+            self.authority_map.remove(&chunk);
+            self.finish_handover(chunk, source);
+            self.orphaned.insert(chunk);
+            self.emit_msg(
+                Destination::Broadcast,
+                WorldNetMessage::AuthorityLost { chunk },
+            )
         }
     }
 
@@ -2415,6 +2531,7 @@ fn should_process_chunk(
 impl Drop for WorldManager {
     fn drop(&mut self) {
         if self.is_host {
+            self.store_live_chunks();
             self.save_state.save(&self.chunk_storage);
             info!("Saved chunk data");
         }

@@ -117,14 +117,18 @@ local function get_all_chunks(ocx, ocy, pos_data, priority, give_0)
     --local grid_world = world_ffi.get_grid_world()
     --local chunk_map = grid_world.vtable.get_chunk_map(grid_world)
     --local thread_impl = grid_world.mThreadImpl
-    if GameGetFrameNum() % int == 0 then
+    -- These are independent checks and not an elseif chain, and the phases are
+    -- wrapped, so that intervals below 4 still send every ring of chunks.
+    local frame = GameGetFrameNum()
+    if frame % int == 0 then
         send_chunks(ocx, ocy)
         local pri = priority
         if give_0 then
             pri = 0
         end
         net.proxy_bin_send(KEY_WORLD_END, string.char(pri) .. pos_data)
-    elseif GameGetFrameNum() % int == 2 then
+    end
+    if frame % int == 2 % int then
         if iter_fast == 0 then
             send_chunks(ocx + 1, ocy)
             send_chunks(ocx + 1, ocy + 1)
@@ -143,7 +147,8 @@ local function get_all_chunks(ocx, ocy, pos_data, priority, give_0)
         if iter_fast == 4 then
             iter_fast = 0
         end
-    elseif GameGetFrameNum() % (int * 4) == 3 then
+    end
+    if frame % (int * 4) == 3 then
         if iter_slow == 0 then
             send_chunks(ocx + 2, ocy - 1)
             send_chunks(ocx + 2, ocy)
@@ -170,7 +175,8 @@ local function get_all_chunks(ocx, ocy, pos_data, priority, give_0)
         if iter_slow == 4 then
             iter_slow = 0
         end
-    elseif (priority == 0 and not GameHasFlagRun("ending_game_completed")) and GameGetFrameNum() % (int * 3) == 1 then
+    end
+    if priority == 0 and not GameHasFlagRun("ending_game_completed") and frame % (int * 3) == 1 then
         if iter_slow_2 == 0 then
             send_chunks(ocx + 3, ocy)
             send_chunks(ocx + 3, ocy + 1)
@@ -217,7 +223,7 @@ function world_sync.on_world_update()
         return
     end
     wait = nil
-    int = math.floor(tonumber(ModSettingGet("quant.ew.world_sync") or 4) or 4 + 0.5)
+    int = math.max(1, math.floor((tonumber(ModSettingGet("quant.ew.world_sync")) or 4) + 0.5))
     local cx, cy = GameGetCameraPos()
     cx, cy = math.floor(cx / CHUNK_SIZE), math.floor(cy / CHUNK_SIZE)
     local player_data = ctx.my_player
@@ -232,7 +238,7 @@ function world_sync.on_world_update()
         n = 1
     end
     local pos_data
-    if GameGetFrameNum() % int ~= 0 and GameGetFrameNum() % (int * 4) == 3 then
+    if GameGetFrameNum() % (int * 4) == 3 then
         pos_data = ocx .. ":" .. ocy .. ":" .. cx .. ":" .. cy .. ":" .. n .. ":" .. ctx.proxy_opt.world_num
     else
         pos_data = ctx.proxy_opt.world_num
