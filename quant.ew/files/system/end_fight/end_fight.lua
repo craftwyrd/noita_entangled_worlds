@@ -100,6 +100,7 @@ end
 local winner
 
 rpc.opts_everywhere()
+rpc.opts_reliable()
 function rpc.try_kill(x, y)
     EntityLoad("mods/quant.ew/files/system/end_fight/gold_effect.xml", x, y)
     done = true
@@ -108,6 +109,9 @@ function rpc.try_kill(x, y)
         if not ctx.run_ended then
             GameSetCameraFree(true)
             ctx.run_ended = true
+            if ctx.is_host then
+                net.proxy_notify_game_over()
+            end
             GameTriggerGameOver()
             for _, data in pairs(ctx.players) do
                 EntityKill(data.entity)

@@ -377,7 +377,7 @@ function util.add_cross_call(name, fn)
 end
 
 function CrossCall(name, ...)
-    cross_calls[name](...)
+    return cross_calls[name](...)
 end
 
 util.add_cross_call("ew_host_frame_num", function()

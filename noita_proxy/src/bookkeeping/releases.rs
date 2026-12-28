@@ -64,6 +64,7 @@ fn download_thread(
         .header("X-GitHub-Api-Version", "2022-11-28")
         .header("User-agent", "noita proxy")
         .send()
+        .and_then(|response| response.error_for_status())
         .wrap_err_with(|| format!("Failed to download from {url}"))?;
     let mut buf = [0; 4096];
 
@@ -193,6 +194,7 @@ impl Release {
             .header("X-GitHub-Api-Version", "2022-11-28")
             .header("User-agent", "noita proxy")
             .send()
+            .and_then(|response| response.error_for_status())
             .wrap_err_with(|| format!("Failed to request asset list from {}", self.assets_url))?;
 
         response.json().wrap_err_with(|| {
@@ -215,6 +217,7 @@ pub fn get_latest_release(client: &Client) -> Result<Release, ReleasesError> {
         .header("X-GitHub-Api-Version", "2022-11-28")
         .header("User-agent", "noita proxy")
         .send()
+        .and_then(|response| response.error_for_status())
         .wrap_err("Failed to request latest release")?;
 
     Ok(response.json()?)

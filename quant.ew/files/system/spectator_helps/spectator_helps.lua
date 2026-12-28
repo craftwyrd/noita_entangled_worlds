@@ -87,7 +87,7 @@ local last_spectate
 
 function module.on_world_update()
     if GameHasFlagRun("ending_game_completed") or ctx.proxy_opt.perma_death or ctx.proxy_opt.no_notplayer then
-        if not ctx.proxy_opt.perma_death and not ctx.proxy_opt.no_notplayer then
+        if shield_entities[ctx.my_id] ~= nil then
             rpc.del_shield()
         end
         return
@@ -101,7 +101,7 @@ function module.on_world_update()
             notplayer_active
             and ctx.spectating_over_peer_id ~= nil
             and is_acceptable_help_target(ctx.spectating_over_peer_id)
-            and not ModSettingGet("quant.ew.disable_shields")
+            and not ModSettingGet("quant.ew.disable_shield")
         then
             local rgbc = ctx.proxy_opt.mina_color + 200 * 2 ^ 24
             rpc.add_shield(ctx.spectating_over_peer_id, rgbc)
@@ -113,7 +113,7 @@ function module.on_world_update()
     for peer_id, _ in pairs(ctx.players) do
         for shield_id, shield in pairs(shield_entities) do
             if ctx.players[shield_id] == nil then
-                shield_entities[shield_id] = nil
+                remove_shield(shield_id)
                 goto continue
             end
             if peer_id == shield[1] then

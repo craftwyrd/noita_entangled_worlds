@@ -74,7 +74,7 @@ end
 rpc.opts_reliable()
 function rpc.send_positions(ho, lu, gh, f)
     local h, l, g = get_entities(ctx.rpc_player_data.entity)
-    if #ho ~= 0 then
+    if #ho ~= 0 or #h ~= 0 then
         for i, child in ipairs(h) do
             if ho[i] == nil then
                 EntityKill(child)
@@ -88,7 +88,7 @@ function rpc.send_positions(ho, lu, gh, f)
             EntityAddChild(ctx.rpc_player_data.entity, n)
         end
     end
-    if #lu ~= 0 then
+    if #lu ~= 0 or #l ~= 0 then
         for i, child in ipairs(l) do
             if lu[i] == nil then
                 EntityKill(child)
@@ -98,7 +98,7 @@ function rpc.send_positions(ho, lu, gh, f)
         end
         for i = 1, #lu - #l do
             local n = EntityLoad("data/entities/misc/perks/lukki_minion.xml", lu[#l + i][1], lu[#l + i][2])
-            util.set_phys_info(n, lu[i][3], ctx.rpc_player_data.fps)
+            util.set_phys_info(n, lu[#l + i][3], ctx.rpc_player_data.fps)
             EntityAddComponent(n, "VariableStorageComponent", {
                 name = "owner_id",
                 value_int = ctx.rpc_player_data.entity,
@@ -135,6 +135,8 @@ function rpc.send_positions(ho, lu, gh, f)
         end
     end
 end
+local had_any = false
+
 function homunculus.on_world_update()
     local h, l, g = get_entities(ctx.my_player.entity)
     local ho, lu, gh = {}, {}, {}
@@ -154,8 +156,11 @@ function homunculus.on_world_update()
             table.insert(gh, { x, y, rnd })
         end
     end
-    if #ho ~= 0 or #lu ~= 0 or #gh ~= 0 then
+    local any = #ho ~= 0 or #lu ~= 0 or #gh ~= 0
+    -- One more after the last of them is gone, so that others remove theirs too.
+    if any or had_any then
         rpc.send_positions(ho, lu, gh, GameGetFrameNum())
     end
+    had_any = any
 end
 return homunculus

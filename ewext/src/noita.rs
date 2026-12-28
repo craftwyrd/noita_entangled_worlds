@@ -70,14 +70,6 @@ pub(crate) unsafe fn cell_slot(
 }
 
 impl ParticleWorldState {
-    fn get_cell_raw(&self, x: i32, y: i32) -> Option<&ntypes::Cell> {
-        let cells = unsafe { chunk_cells(self.chunk_map_ptr, x, y) };
-        if cells.is_null() {
-            return None;
-        }
-        unsafe { cell_slot(cells, x, y).read().as_ref() }
-    }
-
     fn get_cell_material_id(&self, cell: &ntypes::Cell) -> u16 {
         let mat_ptr = cell.material_ptr();
         let offset = unsafe { mat_ptr.cast::<c_void>().offset_from(self.material_list_ptr) };
@@ -102,13 +94,20 @@ impl ParticleWorldState {
         assert!((end_x - start_x) <= 128);
         assert!((end_y - start_y) <= 128);
 
+        // Aligned to 128 and no larger than that, so all of it is in the same 512x512 chunk.
+        let cells = unsafe { chunk_cells(self.chunk_map_ptr, start_x, start_y) };
+
         for y in start_y..end_y {
             for x in start_x..end_x {
                 let mut raw_pixel = pixel::RawPixel {
                     material: 0,
                     flags: 0,
                 };
-                let cell = self.get_cell_raw(x, y);
+                let cell = if cells.is_null() {
+                    None
+                } else {
+                    unsafe { cell_slot(cells, x, y).read().as_ref() }
+                };
                 if let Some(cell) = cell {
                     let cell_type = self.get_cell_type(cell).unwrap_or(ntypes::CellType::None);
                     match cell_type {

@@ -147,8 +147,15 @@ impl Drop for Peer {
 
 #[cfg(test)]
 mod test {
-    use std::time::Duration;
+    use std::{
+        sync::{
+            Arc,
+            atomic::{AtomicBool, Ordering},
+        },
+        time::Duration,
+    };
 
+    use tokio::net::UdpSocket;
     use tracing::info;
 
     use crate::{NetworkEvent, Peer, PeerId, Reliability, Settings, common::Message};
@@ -337,5 +344,64 @@ mod test {
             src: peer1.my_id().unwrap(),
             data: vec![123, 32, 51],
         })))
+    }
+
+    /// Passes packets between one client and the host for as long as `alive` is set.
+    async fn relay(listen: &str, host: &str, alive: Arc<AtomicBool>) {
+        let client_side = UdpSocket::bind(listen).await.unwrap();
+        let host_side = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        host_side.connect(host).await.unwrap();
+        let mut client = None;
+        let (mut from_client, mut from_host) = ([0; 2048], [0; 2048]);
+        loop {
+            tokio::select! {
+                Ok((len, addr)) = client_side.recv_from(&mut from_client) => {
+                    client = Some(addr);
+                    if alive.load(Ordering::Relaxed) {
+                        host_side.send(&from_client[..len]).await.ok();
+                    }
+                }
+                Ok(len) = host_side.recv(&mut from_host) => {
+                    if let Some(addr) = client && alive.load(Ordering::Relaxed) {
+                        client_side.send_to(&from_host[..len], addr).await.ok();
+                    }
+                }
+            }
+        }
+    }
+
+    #[test_log::test(tokio::test)]
+    async fn test_unresponsive_peer_does_not_block_others() {
+        let host = Peer::host("127.0.0.1:56008".parse().unwrap(), None).unwrap();
+        let alive = Arc::new(AtomicBool::new(true));
+        tokio::spawn(relay("127.0.0.1:56009", "127.0.0.1:56008", alive.clone()));
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        let _unresponsive = Peer::connect("127.0.0.1:56009".parse().unwrap(), None).unwrap();
+        let other = Peer::connect("127.0.0.1:56008".parse().unwrap(), None).unwrap();
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert_eq!(host.shared.remote_peers.len(), 3);
+
+        alive.store(false, Ordering::Relaxed);
+        // Much more than fits into the flow control window of a single stream. Not
+        // compressible, as messages are packed on their way.
+        let mut state = 1u32;
+        let data: Vec<u8> = std::iter::repeat_with(|| {
+            state = state.wrapping_mul(1664525).wrapping_add(1013904223);
+            (state >> 24) as u8
+        })
+        .take(100_000)
+        .collect();
+        for _ in 0..40 {
+            host.broadcast(data.clone(), Reliability::Reliable).unwrap();
+        }
+        let mut received = 0;
+        for _ in 0..50 {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            received += other
+                .recv()
+                .filter(|event| matches!(event, NetworkEvent::Message(_)))
+                .count();
+        }
+        assert_eq!(received, 40);
     }
 }

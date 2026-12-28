@@ -1,4 +1,7 @@
-use std::{net::SocketAddr, path::PathBuf, process::exit, thread::sleep, time::Duration};
+use std::{
+    net::SocketAddr, path::PathBuf, process::exit, sync::atomic::Ordering, thread::sleep,
+    time::Duration,
+};
 
 use argh::{FromArgValue, FromArgs};
 use tangled::Peer;
@@ -9,7 +12,9 @@ use crate::{
     game_settings::GameSettings,
     lobby_code::{LobbyCode, LobbyKind},
     mod_manager,
-    net::{NetManager, NetManagerInit, NetManagerPaths, omni::PeerVariant, steam_networking},
+    net::{
+        NetManager, NetManagerInit, NetManagerPaths, RunInfo, omni::PeerVariant, steam_networking,
+    },
     parse_connect_addr, paths,
     player_cosmetics::PlayerPngDesc,
     steam_helper,
@@ -224,8 +229,24 @@ pub fn host_cli(bind_addr: Option<SocketAddr>, args: Args) {
         exit(1)
     };
     let player_path = netmaninit.paths.noita_quantew_player_spritesheet.clone();
+    // The saved world only makes sense with the seed it was generated from.
+    let run_info: Option<RunInfo> = netmaninit.save_state.load();
+    let mut game_settings = game_settings;
+    if let Some(info) = run_info {
+        game_settings.seed = info.seed;
+    } else if !game_settings.use_constant_seed {
+        game_settings.seed = rand::random();
+    }
     let netman = NetManager::new(variant, netmaninit, audio);
+    *netman.pending_settings.lock().unwrap() = game_settings.clone();
     *netman.settings.lock().unwrap() = game_settings;
+    // The run is saved once the net loop ends.
+    let stop = netman.clone();
+    tokio::spawn(async move {
+        if tokio::signal::ctrl_c().await.is_ok() {
+            stop.continue_running.store(false, Ordering::Relaxed);
+        }
+    });
     netman.start_inner(player_path, Some(kind)).unwrap();
 }
 

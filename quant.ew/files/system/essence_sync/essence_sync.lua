@@ -64,6 +64,7 @@ local function update_essences_on(player_data)
     end
 end
 
+rpc.opts_reliable()
 function rpc.send_essences(essences)
     peer_essence_data[ctx.rpc_peer_id] = essences
     update_essences_on(ctx.rpc_player_data)

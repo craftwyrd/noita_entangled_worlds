@@ -1,10 +1,7 @@
 function damage_about_to_be_received(damage, x, y, entity_thats_responsible, critical_hit_chance)
     local dtypes = GetDamageDetails().damage_types
-    if
-        GameHasFlagRun("ew_flag_this_is_host")
-        and dtypes == 1
-        and entity_thats_responsible ~= GameGetWorldStateEntity()
-    then
+    -- Has to get through to damage_received, which forwards it to the actual player.
+    if dtypes == 1 and entity_thats_responsible ~= GameGetWorldStateEntity() then
         return damage, 0
     end
 

@@ -2,6 +2,7 @@ local meat = {}
 local rpc = net.new_rpc_namespace()
 local ran = false
 
+rpc.opts_reliable()
 function rpc.disable_meat()
     ran = true
     for _, v in ipairs(EntityGetWithTag("no_heal_in_meat_biome") or {}) do

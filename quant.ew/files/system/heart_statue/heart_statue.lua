@@ -259,7 +259,9 @@ util.add_cross_call("ew_heart_statue_spawn_pedestal", function(entity_id)
     if owner_peer_id == ctx.my_player.peer_id then
         rpc.disable_running(owner_peer_id)
         rpc.add_player_cape_for_fun(owner_peer_id)
-        if not ctx.my_player.heart_statue_running_data then
+        if ctx.my_player.heart_statue_running_data then
+            ctx.my_player.heart_statue_running_data.running_start_frame = GameGetFrameNum() + 180
+        else
             ctx.my_player.heart_statue_running_data = {
                 last_movement_dir = 1,
                 last_x = 0,

@@ -3,6 +3,11 @@ dofile_once("data/scripts/lib/utilities.lua")
 local entity_id = GetUpdatedEntityID()
 local pos_x, pos_y = EntityGetTransform(entity_id)
 
+local util = dofile_once("mods/quant.ew/files/resource/util_min.lua")
+if not util.do_i_own(entity_id) then
+    return
+end
+
 local targets = EntityGetInRadiusWithTag(pos_x, pos_y, 32, "ew_peer")
 
 if (targets ~= nil) and (#targets > 0) then

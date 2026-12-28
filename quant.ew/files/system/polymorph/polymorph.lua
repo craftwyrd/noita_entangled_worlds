@@ -92,11 +92,6 @@ function module.on_world_update_post()
                 local item = EntityGetFirstComponentIncludingDisabled(ent, "ItemComponent")
                 ComponentRemoveTag(item, "enabled_if_charmed")
                 EntitySetComponentIsEnabled(ent, item, true)
-
-                EntityAddComponent2(ent, "LuaComponent", {
-                    script_item_picked_up = "mods/quant.ew/files/system/potion_mimic/pickup.lua",
-                    script_throw_item = "mods/quant.ew/files/system/potion_mimic/pickup.lua",
-                })
             end
         end
         module.switch_entity(ent)

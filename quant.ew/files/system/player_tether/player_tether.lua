@@ -210,6 +210,7 @@ local was_not_hm = false
 
 local was_notplayer = false
 
+rpc.opts_reliable()
 function rpc.give_new_length(new_range)
     if new_range ~= nil then
         tether_length = new_range
@@ -279,7 +280,7 @@ function tether.on_world_update()
         end
         if
             (ctx.proxy_opt.perma_death or ctx.proxy_opt.no_notplayer)
-            and (not ctx.my_player.status.is_alive or not host_playerdata.is_alive)
+            and (not ctx.my_player.status.is_alive or not host_playerdata.status or not host_playerdata.status.is_alive)
         then
             return
         end

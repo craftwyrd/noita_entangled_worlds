@@ -301,3 +301,94 @@ fn owner_disconnects_during_transfer() {
         Some(ChunkState::Authority { .. })
     ));
 }
+
+/// The game closes and is started again while both proxies stay connected. The restarted game has
+/// outdated terrain, `closed` lost its crater.
+fn game_restarts(name: &str, closed: usize) {
+    let mut n = owned_by_client(name, 0, 0);
+    n.p[0].dig(C);
+    n.p[1].dig(C);
+    n.p[1].scan(C, 0, (1, 0));
+    n.settle();
+    let other = 1 - closed;
+    n.p[closed].w.handle_own_game_closed();
+    n.p[other].w.handle_peer_left(OmniPeerId(closed as u64));
+    n.settle();
+    n.p[closed].cell(C).fill(DIRT);
+    n.p[closed].scan(C, 0, (closed as i32, 0));
+    n.settle();
+    n.p[other].cell(C)[9000] = SAND;
+    n.p[other].scan(C, 0, (other as i32, 0));
+    n.settle();
+    for player in 0..2 {
+        assert_eq!(
+            n.p[player].craters(C),
+            CRATER.len(),
+            "terrain came back for {player}"
+        );
+    }
+}
+
+#[test]
+fn authority_restarts_the_game() {
+    game_restarts("restart_auth", 1);
+}
+
+#[test]
+fn listening_host_restarts_the_game() {
+    game_restarts("restart_host", 0);
+}
+
+/// The periodic save has to contain what an orderly exit would save, without changing anything.
+#[test]
+fn snapshot_includes_live_chunks() {
+    let mut n = Net::new("snapshot", 1);
+    n.p[0].scan(C, 0, (0, 0));
+    n.settle();
+    n.p[0].dig(C);
+    n.p[0].scan(C, 0, (0, 0));
+    n.settle();
+    let mut chunk = Chunk::default();
+    n.p[0].w.snapshot()[&C].apply_to_chunk(&mut chunk);
+    assert!(CRATER.into_iter().all(|i| chunk.pixel(i).material == 0));
+}
+
+/// Chunks shared by the rays of an explosion must not change where the rays end.
+#[test]
+fn cached_rays_match_uncached_ones() {
+    let mut w = Player::new(0, save_at("rays")).w;
+    for (material, hp) in [(0, 100), (DIRT, 2000), (SAND, 700)] {
+        w.materials.insert(material, (6, hp, CellType::Solid, 0));
+    }
+    for x in -12..12 {
+        for y in -12..12 {
+            // Some chunks are left out, some are only known to one of the models.
+            let data = ChunkData::new(((x * 7 + y * 3) & 1) as u16 + 1);
+            match (x * 5 + y * 11) & 7 {
+                0 => continue,
+                1 => w.outbound_model.apply_chunk_data(ChunkCoord(x, y), &data),
+                2 => w.inbound_model.apply_chunk_data(ChunkCoord(x, y), &data),
+                _ => {
+                    w.chunk_storage.insert(ChunkCoord(x, y), data);
+                }
+            }
+        }
+    }
+    let uncached = RayChunkCache {
+        min: C,
+        side: 0,
+        chunks: Vec::new(),
+    };
+    for (x, y, r) in [(5, 200, 60), (-300, 40, 380), (64, 64, 1400)] {
+        let cached = RayChunkCache::new(x, y, r);
+        for i in 0..200 {
+            let angle = TAU * i as f32 / 200.0;
+            let end_x = x + (r as f32 * angle.cos()) as i32;
+            let end_y = y + (r as f32 * angle.sin()) as i32;
+            assert_eq!(
+                w.do_ray(&cached, x, y, end_x, end_y, 1_000_000, 15, 1.0),
+                w.do_ray(&uncached, x, y, end_x, end_y, 1_000_000, 15, 1.0),
+            );
+        }
+    }
+}

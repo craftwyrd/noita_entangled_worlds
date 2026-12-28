@@ -38,6 +38,10 @@ function module.on_world_update()
     if anyone_in_meat ~= is_in_meat_current then
         if anyone_in_meat then
             GamePrint("The air feels heavier...")
+            if ctx.is_host then
+                -- The limit of the previous visit doesn't apply anymore.
+                GlobalsSetValue("ew_meat_health_limit", tostring(ctx.cap.health.health()))
+            end
         else
             GamePrint("The air feels normal")
         end

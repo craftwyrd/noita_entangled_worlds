@@ -16,7 +16,7 @@ use crossbeam::{
 use dashmap::DashMap;
 use quinn::{
     ClientConfig, ConnectError, Connecting, ConnectionError, Endpoint, Incoming, RecvStream,
-    ServerConfig, TransportConfig,
+    SendStream, ServerConfig, TransportConfig,
     crypto::rustls::QuicClientConfig,
     rustls::{
         self,
@@ -60,10 +60,41 @@ enum DirectConnectionError {
 struct DirectPeer {
     my_id: PeerId,
     remote_id: PeerId,
-    send_stream: message_stream::SendMessageStream<InternalMessage>,
+    /// Encoded messages, written out by this peer's own `send_task`.
+    send_queue: tokio::sync::mpsc::UnboundedSender<Arc<Vec<u8>>>,
 }
 
 impl DirectPeer {
+    fn new(my_id: PeerId, remote_id: PeerId, send_stream: SendStream) -> Self {
+        let (send_queue, queue_r) = tokio::sync::mpsc::unbounded_channel();
+        tokio::spawn(Self::send_task(send_stream, queue_r));
+        Self {
+            my_id,
+            remote_id,
+            send_queue,
+        }
+    }
+
+    /// Writes wait for flow control, so every peer gets its own task: one that
+    /// stopped responding must not hold up messages to everybody else.
+    async fn send_task(
+        send_stream: SendStream,
+        mut queue: tokio::sync::mpsc::UnboundedReceiver<Arc<Vec<u8>>>,
+    ) {
+        let mut send_stream = message_stream::SendMessageStream::new(send_stream);
+        while let Some(msg) = queue.recv().await {
+            if let Err(err) = send_stream.send_raw(&msg).await {
+                debug!("Stopping send task: {err}");
+                break;
+            }
+        }
+    }
+
+    fn send(&self, msg: Arc<Vec<u8>>) {
+        // Fails only when the connection is already lost, recv_task reports that.
+        self.send_queue.send(msg).ok();
+    }
+
     async fn recv_task(shared: Arc<Shared>, recv_stream: RecvStream, remote_id: PeerId) {
         let mut recv_stream = message_stream::RecvMessageStream::new(recv_stream);
         while let Ok(msg) = recv_stream.recv().await {
@@ -105,11 +136,7 @@ impl DirectPeer {
         tokio::spawn(Self::recv_task(shared, recv_stream, assigned_peer_id));
         debug!("Server: spawned recv task");
 
-        Ok(Self {
-            my_id: PeerId::HOST,
-            remote_id: assigned_peer_id,
-            send_stream: message_stream::SendMessageStream::new(send_stream),
-        })
+        Ok(Self::new(PeerId::HOST, assigned_peer_id, send_stream))
     }
 
     async fn connect(
@@ -131,11 +158,7 @@ impl DirectPeer {
         tokio::spawn(Self::recv_task(shared, recv_stream, PeerId::HOST));
         debug!("Client: spawned recv task");
 
-        Ok(Self {
-            my_id: PeerId(peer_id),
-            remote_id: PeerId::HOST,
-            send_stream: message_stream::SendMessageStream::new(send_stream),
-        })
+        Ok(Self::new(PeerId(peer_id), PeerId::HOST, send_stream))
     }
 }
 
@@ -303,12 +326,11 @@ impl ConnectionManager {
                     self.server_send_internal_message(
                         msg.dst.to_one().unwrap(),
                         &InternalMessage::Normal(msg),
-                    )
-                    .await;
+                    );
                     return;
                 }
                 if self.is_server && msg.dst.is_broadcast() {
-                    self.server_send_to_peers(msg.clone()).await;
+                    self.server_send_to_peers(msg.clone());
                 }
                 if msg.dst.is_broadcast() || intended_for_me {
                     self.shared
@@ -358,8 +380,7 @@ impl ConnectionManager {
                     self.server_broadcast_internal_message(
                         PeerId::HOST,
                         InternalMessage::RemoteConnected(peer_id),
-                    )
-                    .await;
+                    );
 
                     let peers = self
                         .shared
@@ -372,8 +393,7 @@ impl ConnectionManager {
                         self.server_send_internal_message(
                             peer_id,
                             &InternalMessage::RemoteConnected(conn_peer),
-                        )
-                        .await;
+                        );
                     }
                 }
             }
@@ -390,46 +410,37 @@ impl ConnectionManager {
                     self.server_broadcast_internal_message(
                         PeerId::HOST,
                         InternalMessage::RemoteDisconnected(peer_id),
-                    )
-                    .await;
+                    );
                 }
             }
         }
     }
 
-    async fn server_send_to_peers(&mut self, msg: OutboundMessage) {
+    fn server_send_to_peers(&self, msg: OutboundMessage) {
         match msg.dst {
             Destination::One(peer_id) => {
-                self.server_send_internal_message(peer_id, &InternalMessage::Normal(msg))
-                    .await;
+                self.server_send_internal_message(peer_id, &InternalMessage::Normal(msg));
             }
             Destination::Broadcast => {
                 let msg_src = msg.src;
                 let value = InternalMessage::Normal(msg);
-                self.server_broadcast_internal_message(msg_src, value).await;
+                self.server_broadcast_internal_message(msg_src, value);
             }
         }
     }
 
-    async fn server_send_internal_message(&mut self, peer_id: PeerId, msg: &InternalMessage) {
-        let peer = self.shared.direct_peers.get_mut(&peer_id);
+    fn server_send_internal_message(&self, peer_id: PeerId, msg: &InternalMessage) {
         // TODO handle lack of peer?
-        if let Some(mut peer) = peer {
-            // TODO handle errors
-            peer.send_stream.send(msg).await.ok();
+        if let Some(peer) = self.shared.direct_peers.get(&peer_id) {
+            peer.send(Arc::new(bitcode::encode(msg)));
         }
     }
 
-    async fn server_broadcast_internal_message(
-        &mut self,
-        excluded: PeerId,
-        value: InternalMessage,
-    ) {
-        for mut peer in self.shared.direct_peers.iter_mut() {
-            let peer_id = *peer.key();
-            if peer_id != excluded {
-                // TODO handle errors
-                peer.send_stream.send(&value).await.ok();
+    fn server_broadcast_internal_message(&self, excluded: PeerId, value: InternalMessage) {
+        let encoded = Arc::new(bitcode::encode(&value));
+        for peer in self.shared.direct_peers.iter() {
+            if *peer.key() != excluded {
+                peer.send(encoded.clone());
             }
         }
     }
@@ -469,10 +480,10 @@ impl ConnectionManager {
                 msg = self.outbound_messages_r.recv() => {
                     let msg = msg.expect("channel to not be closed");
                     if self.is_server {
-                        self.server_send_to_peers(msg).await;
+                        self.server_send_to_peers(msg);
                     } else {
-                        // TODO handle error
-                        self.host_conn.as_mut().unwrap().send_stream.send(&InternalMessage::Normal(msg)).await.ok();
+                        let msg = bitcode::encode(&InternalMessage::Normal(msg));
+                        self.host_conn.as_ref().unwrap().send(Arc::new(msg));
                     }
                 }
                 ev = self.internal_events_r.recv() => {

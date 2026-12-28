@@ -189,7 +189,7 @@ impl App {
         }
 
         info!("Setting fonts...");
-        Self::set_fonts(&cc.egui_ctx);
+        Self::set_fonts(&cc.egui_ctx, saved_state.lang_id.as_ref());
         let state = if let Some(lang_id) = &saved_state.lang_id {
             set_current_locale(lang_id.clone());
             AppState::ModManager
@@ -236,7 +236,7 @@ impl App {
                 .crop(1, 1, 7, 16)
                 .into_rgba8()
         } else {
-            RgbaImage::new(7, 17)
+            RgbaImage::new(1, 1)
         };
 
         let mut me = Self {
@@ -355,6 +355,8 @@ impl App {
 
     fn change_state_to_netman(&mut self, netman: Arc<NetManager>, player_path: PathBuf) {
         self.copied_lobby = false;
+        self.connected_menu = ConnectedMenu::Normal;
+        self.map = Default::default();
         let handle = netman.clone().start(player_path);
         self.state = AppState::ConnectedLobby {
             netman: NetManStopOnDrop(netman, Some(handle)),
@@ -369,7 +371,10 @@ impl App {
 
     fn start_server(&mut self) {
         let bind_addr = SocketAddr::new("::".parse().unwrap(), DEFAULT_PORT);
-        let peer = Peer::host(bind_addr, None).unwrap();
+        let peer = match Peer::host(bind_addr, None) {
+            Ok(peer) => peer,
+            Err(err) => return self.notify_error(err),
+        };
         let netman = NetManager::new(
             PeerVariant::Tangled(peer),
             self.get_netman_init(),
@@ -386,14 +391,13 @@ impl App {
         let run_info: Option<RunInfo> = self.run_save_state.load();
         let mut settings = netman.settings.lock().unwrap();
         *settings = self.app_saved_state.game_settings.clone();
-        if !self.app_saved_state.game_settings.use_constant_seed {
-            if let Some(info) = run_info {
-                settings.seed = info.seed;
-                info!("Using saved seed: {}", settings.seed);
-            } else {
-                settings.seed = rand::random();
-                info!("Using random seed: {}", settings.seed);
-            }
+        // The saved world only makes sense with the seed it was generated from.
+        if let Some(info) = run_info {
+            settings.seed = info.seed;
+            info!("Using saved seed: {}", settings.seed);
+        } else if !settings.use_constant_seed {
+            settings.seed = rand::random();
+            info!("Using random seed: {}", settings.seed);
         } else {
             info!("Using constant seed: {}", settings.seed);
         }
@@ -403,8 +407,10 @@ impl App {
     }
 
     fn start_connect(&mut self, addr: SocketAddr) {
-        let peer = Peer::connect(addr, None).unwrap();
-        self.state = AppState::TangledConnecting { peer };
+        match Peer::connect(addr, None) {
+            Ok(peer) => self.state = AppState::TangledConnecting { peer },
+            Err(err) => self.notify_error(err),
+        }
     }
 
     fn start_connect_step_2(&mut self, peer: Peer) {
@@ -572,6 +578,7 @@ impl App {
                                 self.audio.show_ui(ui, true);
                             }
                             if self.running_on_steamdeck && ui.button("Close Proxy").clicked() {
+                                self.set_settings();
                                 exit(0)
                             }
                         });
@@ -891,7 +898,7 @@ impl App {
         }
     }
 
-    fn set_fonts(ctx: &Context) {
+    fn set_fonts(ctx: &Context, lang: Option<&LanguageIdentifier>) {
         let mut font_definitions = FontDefinitions::default();
 
         font_definitions.font_data.insert(
@@ -914,49 +921,20 @@ impl App {
                 .into(),
         );
 
-        font_definitions
-            .families
-            .entry(FontFamily::Proportional)
-            .or_default()
-            .push("noto_sans".to_owned());
-        font_definitions
-            .families
-            .entry(FontFamily::Proportional)
-            .or_default()
-            .push("noto_sans_jp".to_owned());
-
-        font_definitions
-            .families
-            .entry(FontFamily::Monospace)
-            .or_default()
-            .push("noto_sans".to_owned());
-        font_definitions
-            .families
-            .entry(FontFamily::Monospace)
-            .or_default()
-            .push("noto_sans_jp".to_owned());
-
-        font_definitions
-            .families
-            .entry(FontFamily::Proportional)
-            .or_default()
-            .push("noto_sans_sc".to_owned());
-        font_definitions
-            .families
-            .entry(FontFamily::Monospace)
-            .or_default()
-            .push("noto_sans_sc".to_owned());
-
-        font_definitions
-            .families
-            .entry(FontFamily::Proportional)
-            .or_default()
-            .push("noto_sans_kr".to_owned());
-        font_definitions
-            .families
-            .entry(FontFamily::Monospace)
-            .or_default()
-            .push("noto_sans_kr".to_owned());
+        // The first font that has a character is used, and most Chinese characters
+        // are in the Japanese one as well, with different shapes.
+        let cjk = if lang.is_some_and(|lang| lang.language.as_str() == "zh") {
+            ["noto_sans_sc", "noto_sans_jp"]
+        } else {
+            ["noto_sans_jp", "noto_sans_sc"]
+        };
+        for family in [FontFamily::Proportional, FontFamily::Monospace] {
+            font_definitions
+                .families
+                .entry(family)
+                .or_default()
+                .extend(["noto_sans", cjk[0], cjk[1], "noto_sans_kr"].map(str::to_owned));
+        }
 
         ctx.set_fonts(font_definitions);
     }
@@ -1069,7 +1047,14 @@ impl App {
                 }
                 ui.separator();
             }
-            if let Some(game) = self.paths.noita_exe().parent()
+            // The file only grows, so its length tells whether there is anything new to read.
+            if self.connected_menu == ConnectedMenu::NoitaLog
+                && let Some(game) = self.paths.noita_exe().parent()
+                && fs::metadata(game.join("logger.txt")).is_ok_and(|meta| {
+                    self.noitalog
+                        .last()
+                        .is_none_or(|log| log.len() as u64 != meta.len())
+                })
                 && let Ok(s) = fs::read_to_string(game.join("logger.txt"))
             {
                 let l = self.noitalog.len();
@@ -1365,19 +1350,35 @@ impl eframe::App for App {
                 }
             }
             AppState::SelfUpdate => {
+                let mut restart = false;
+                let mut back = false;
                 egui::CentralPanel::default().show(ctx, draw_bg);
                 Window::new(tr("selfupdate"))
                     .auto_sized()
                     .anchor(Align2::CENTER_CENTER, [0.0, 0.0])
                     .show(ctx, |ui| {
                         ui.set_max_width(600.0);
-                        self.self_update.self_update(ui);
+                        if self.self_update.self_update(ui) {
+                            restart = true;
+                        } else if ui.button(tr("button_back")).clicked() {
+                            back = true;
+                        }
                     });
+                if restart {
+                    self.set_settings();
+                    let Err(err) = SelfRestarter::new().and_then(|mut r| r.restart());
+                    self.self_update.cancel();
+                    self.notify_error(format!("Failed to self-restart: {err}"));
+                } else if back {
+                    self.self_update.cancel();
+                    self.state = AppState::Connect;
+                }
             }
             AppState::LangPick => {
                 if let Some(lang) = &self.args.language {
                     let li: LanguageIdentifier = lang.parse().unwrap();
                     self.app_saved_state.lang_id = Some(li.clone());
+                    Self::set_fonts(ctx, Some(&li));
                     set_current_locale(li);
                     self.state = AppState::ModManager;
                     return;
@@ -1392,6 +1393,7 @@ impl eframe::App for App {
                             ui.vertical_centered_justified(|ui| {
                                 if ui.button(lang.name()).clicked() {
                                     self.app_saved_state.lang_id = Some(lang.id());
+                                    Self::set_fonts(ctx, Some(&lang.id()));
                                     set_current_locale(lang.id())
                                 }
                             });

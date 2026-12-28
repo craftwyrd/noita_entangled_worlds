@@ -14,7 +14,16 @@ impl SelfRestarter {
     pub fn new() -> io::Result<Self> {
         // Hopefully fine to restart ourselves?
         let exe_path = std::env::current_exe()?;
-        let command = Command::new(exe_path);
+        let mut command = Command::new(exe_path);
+        // Keep what the user started us with, except for what restarts are for.
+        let mut args = std::env::args_os().skip(1);
+        while let Some(arg) = args.next() {
+            if arg == "--override-lobby-kind" || arg == "--auto-connect-to" {
+                args.next();
+            } else {
+                command.arg(arg);
+            }
+        }
         Ok(Self { command })
     }
 

@@ -22,6 +22,7 @@ use std::{
     fmt::Display,
     io::{self},
     net::{SocketAddr, TcpListener},
+    panic::{self, AssertUnwindSafe},
     thread::{self, JoinHandle},
     time::{Duration, Instant},
 };
@@ -82,6 +83,9 @@ impl SaveStateEntry for RunInfo {
     /// directory that has no run info under this name.
     const FILENAME: &'static str = "run_info_v2";
 }
+
+/// How often the host saves the run while it is still going.
+const SAVE_INTERVAL: Duration = Duration::from_secs(60);
 
 pub(crate) struct NetInnerState {
     pub(crate) ms: Option<MessageSocket<NoitaOutbound, NoitaInbound>>,
@@ -308,23 +312,49 @@ impl NetManager {
             // Shortcut for sending stuff to myself
             let _ = self.loopback_channel.0.send(msg.clone());
         } else {
-            let encoded = lz4_flex::compress_prepend_size(&bitcode::encode(msg));
-            let len = encoded.len();
-            if let Err(err) = self.peer.send(peer, encoded.clone(), reliability) {
-                if cfg!(debug_assertions) {
-                    warn!(
-                        "Error while sending message of len {}: {} {:?}",
-                        len, err, msg
-                    )
-                } else {
-                    warn!("Error while sending message of len {}: {}", len, err)
-                }
+            self.send_encoded(peer, Self::encode_msg(msg), msg, reliability)
+        }
+    }
+
+    /// Same as `send` to each of the peers, but encodes the message only once.
+    fn send_to_all(&self, peers: Vec<OmniPeerId>, msg: &NetMsg, reliability: Reliability) {
+        let mut encoded = None;
+        for peer in peers {
+            if peer == self.peer.my_id() {
+                self.send(peer, msg, reliability);
+            } else {
+                let encoded = encoded.get_or_insert_with(|| Self::encode_msg(msg));
+                self.send_encoded(peer, encoded.clone(), msg, reliability);
+            }
+        }
+    }
+
+    fn encode_msg(msg: &NetMsg) -> Vec<u8> {
+        lz4_flex::compress_prepend_size(&bitcode::encode(msg))
+    }
+
+    fn send_encoded(
+        &self,
+        peer: OmniPeerId,
+        encoded: Vec<u8>,
+        msg: &NetMsg,
+        reliability: Reliability,
+    ) {
+        let len = encoded.len();
+        if let Err(err) = self.peer.send(peer, encoded, reliability) {
+            if cfg!(debug_assertions) {
+                warn!(
+                    "Error while sending message of len {}: {} {:?}",
+                    len, err, msg
+                )
+            } else {
+                warn!("Error while sending message of len {}: {}", len, err)
             }
         }
     }
 
     pub(crate) fn broadcast(&self, msg: &NetMsg, reliability: Reliability) {
-        let encoded = lz4_flex::compress_prepend_size(&bitcode::encode(msg));
+        let encoded = Self::encode_msg(msg);
         let len = encoded.len();
         if let Err(err) = self.peer.broadcast(encoded, reliability) {
             warn!("Error while broadcasting message of len {}: {}", len, err)
@@ -440,6 +470,9 @@ impl NetManager {
             audio: audio_state,
         };
         let mut last_iter = Instant::now();
+        let mut last_save = Instant::now();
+        // Kicked, but still connected.
+        let mut kicked: Vec<OmniPeerId> = Vec::new();
         let path = crate::player_path(self.init_settings.paths.noita_quantew_install.clone());
         let player_image = if path.exists() {
             image::open(path)
@@ -529,7 +562,13 @@ impl NetManager {
                         }
                     }
                 }
+                let connected = self.peer.iter_peer_ids();
+                kicked.retain(|peer| connected.contains(peer));
                 for peer in to_kick.iter() {
+                    if kicked.contains(peer) {
+                        continue;
+                    }
+                    kicked.push(*peer);
                     info!("player kicked: {}", peer);
                     state.try_ms_write(&ws_encode_proxy("leave", peer.as_hex()));
                     state.world.handle_peer_left(*peer);
@@ -590,6 +629,7 @@ impl NetManager {
                 if self.is_host() {
                     state.des.noita_disconnected(self.peer.my_id());
                 }
+                state.world.handle_own_game_closed();
                 state.had_a_disconnect = false;
             }
 
@@ -661,6 +701,10 @@ impl NetManager {
                     self.broadcast(&data, Reliability::Reliable)
                 }
             }
+            if last_save.elapsed() >= SAVE_INTERVAL {
+                last_save = Instant::now();
+                self.save_in_background(&state);
+            }
             // Don't do excessive busy-waiting;
             let min_update_time = Duration::from_millis(8);
             let elapsed = last_iter.elapsed();
@@ -671,6 +715,29 @@ impl NetManager {
         }
         Ok(())
     }
+
+    /// Otherwise the run is only saved on an orderly exit.
+    fn save_in_background(&self, state: &NetInnerState) {
+        let save_state = &self.init_settings.save_state;
+        if !self.is_host() || !save_state.game_started() {
+            return;
+        }
+        let ticket = save_state.ticket();
+        let save_state = save_state.clone();
+        let run_info = RunInfo {
+            seed: self.settings.lock().unwrap().seed,
+        };
+        let chunks = state.world.snapshot();
+        let entities = state.des.snapshot();
+        let flags = state.flags.clone();
+        thread::spawn(move || {
+            save_state.save_with_ticket(&chunks, ticket);
+            save_state.save_with_ticket(&entities, ticket);
+            save_state.save_with_ticket(&flags, ticket);
+            save_state.save_with_ticket(&run_info, ticket);
+        });
+    }
+
     fn handle_network_event(
         self: Arc<NetManager>,
         state: &mut NetInnerState,
@@ -683,7 +750,8 @@ impl NetManager {
             omni::OmniNetworkEvent::PeerConnected(id) => {
                 self.broadcast(&NetMsg::Welcome, Reliability::Reliable);
                 info!("Peer connected {id}");
-                if self.peer.my_id() == self.peer.host_id() {
+                // Not to ourselves: it resets the world we've just loaded.
+                if self.is_host() && id != self.peer.my_id() {
                     info!("Sending start game message");
                     self.send(
                         id,
@@ -894,6 +962,7 @@ impl NetManager {
             }
             NetMsg::NoitaDisconnected => {
                 state.des.noita_disconnected(src);
+                state.world.handle_peer_left(src);
                 state.try_ms_write(&NoitaInbound::ProxyToDes(ProxyToDes::RemoveEntities(
                     src.into(),
                 )));
@@ -985,9 +1054,7 @@ impl NetManager {
         let request: MessageRequest<NetMsg> = request.into();
         match request.dst {
             Destination::Peers(peers) => {
-                for peer in peers {
-                    self.send(peer, &request.msg, request.reliability);
-                }
+                self.send_to_all(peers, &request.msg, request.reliability);
             }
             Destination::Peer(peer) => {
                 self.send(peer, &request.msg, request.reliability);
@@ -1265,19 +1332,7 @@ impl NetManager {
                 let reliability = Reliability::from_reliability_bool(reliable);
                 match destination {
                     Destination::Peers(peers) => {
-                        if !peers.is_empty() {
-                            if peers.len() == 1 {
-                                self.send(peers[0], &NetMsg::RemoteMsg(message), reliability)
-                            } else {
-                                for peer in peers {
-                                    self.send(
-                                        peer,
-                                        &NetMsg::RemoteMsg(message.clone()),
-                                        reliability,
-                                    )
-                                }
-                            }
-                        }
+                        self.send_to_all(peers, &NetMsg::RemoteMsg(message), reliability)
                     }
                     Destination::Peer(peer) => {
                         self.send(peer, &NetMsg::RemoteMsg(message), reliability)
@@ -1298,7 +1353,14 @@ impl NetManager {
     pub fn start(self: Arc<NetManager>, player_path: PathBuf) -> JoinHandle<()> {
         info!("Starting netmanager");
         thread::spawn(move || {
-            let result = self.clone().start_inner(player_path, None);
+            let inner = self.clone();
+            let result =
+                panic::catch_unwind(AssertUnwindSafe(|| inner.start_inner(player_path, None)))
+                    .unwrap_or_else(|_| {
+                        Err(io::Error::other(
+                            "network thread crashed, see the proxy log for details",
+                        ))
+                    });
             if let Err(err) = result {
                 error!("Error in netmanager: {}", err);
                 *self.error.lock().unwrap() = Some(err);

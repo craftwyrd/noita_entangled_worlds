@@ -7,6 +7,7 @@ use rodio::{OutputStream, OutputStreamBuilder, Sink};
 use rubato::{FftFixedIn, Resampler};
 use std::collections::HashMap;
 use std::ops::Mul;
+use std::sync::Arc;
 use std::sync::mpsc::Receiver;
 use std::sync::mpsc::{self, TryRecvError};
 use std::thread;
@@ -89,13 +90,16 @@ struct PlayerInfo {
     sink: Sink,
     //dsp: BigBlockAdapter,
     //pitch_control: Arc<AtomicUsize>,
+    /// Opus is stateful, streams of different players can't share a decoder.
+    decoder: Decoder,
 }
 
 pub(crate) struct AudioManager {
     per_player: HashMap<OmniPeerId, PlayerInfo>,
     stream_handle: Option<OutputStream>,
-    decoder: Decoder,
     rx: Receiver<Vec<u8>>,
+    /// The capture thread stops once this is dropped.
+    _capture_alive: Arc<()>,
 }
 
 impl AudioManager {
@@ -126,7 +130,8 @@ impl AudioManager {
                 host.default_input_device()
             }
         };
-        let decoder = Decoder::new(SAMPLE_RATE as u32, CHANNELS).unwrap();
+        let capture_alive = Arc::new(());
+        let alive = Arc::downgrade(&capture_alive);
         let (tx, rx) = mpsc::channel::<Vec<u8>>();
         thread::spawn(move || {
             if let Some(device) = device {
@@ -145,6 +150,9 @@ impl AudioManager {
                         let mut encoder =
                             Encoder::new(SAMPLE_RATE as u32, CHANNELS, Application::Audio).unwrap();
                         let mut extra = Vec::new();
+                        // The resampler's output length depends on the device's sample rate,
+                        // while opus only takes frames of exactly FRAME_SIZE.
+                        let mut resampled: Vec<f32> = Vec::new();
                         match device.build_input_stream(
                             &config.into(),
                             move |data: &[f32], _| {
@@ -158,16 +166,22 @@ impl AudioManager {
                                     )
                                 }
                                 let mut v = Vec::new();
-                                while extra.len() >= FRAME_SIZE {
+                                while extra.len() >= resamp.input_frames_next() {
+                                    let needed = resamp.input_frames_next();
+                                    resampled.extend(
+                                        &resamp.process(&[&extra[..needed]], None).unwrap()[0],
+                                    );
+                                    extra.drain(..needed);
+                                }
+                                while resampled.len() >= FRAME_SIZE {
                                     let mut compressed = vec![0u8; 1024];
-                                    if let Ok(len) = encoder.encode_float(
-                                        &resamp.process(&[&extra[..FRAME_SIZE]], None).unwrap()[0],
-                                        &mut compressed,
-                                    ) && len != 0
+                                    if let Ok(len) = encoder
+                                        .encode_float(&resampled[..FRAME_SIZE], &mut compressed)
+                                        && len != 0
                                     {
                                         v.push(compressed[..len].to_vec())
                                     }
-                                    extra.drain(..FRAME_SIZE);
+                                    resampled.drain(..FRAME_SIZE);
                                 }
                                 for v in v {
                                     let _ = tx.send(v);
@@ -178,8 +192,8 @@ impl AudioManager {
                         ) {
                             Ok(stream) => {
                                 if let Ok(_s) = stream.play() {
-                                    loop {
-                                        thread::sleep(Duration::from_millis(10))
+                                    while alive.strong_count() > 0 {
+                                        thread::sleep(Duration::from_millis(100))
                                     }
                                 } else {
                                     error!("failed to play stream")
@@ -208,10 +222,10 @@ impl AudioManager {
         let stream_handle: Option<OutputStream> = OutputStreamBuilder::open_default_stream().ok();
         let sink: HashMap<OmniPeerId, PlayerInfo> = Default::default();
         Self {
-            decoder,
             stream_handle,
             per_player: sink,
             rx,
+            _capture_alive: capture_alive,
         }
     }
 
@@ -239,6 +253,7 @@ impl AudioManager {
                 //tracker: VelocityTracker::default(),
                 //pitch_control,
                 //dsp,
+                decoder: Decoder::new(SAMPLE_RATE as u32, CHANNELS).unwrap(),
             });
         }
         self.per_player.entry(src).and_modify(|player_info| {
@@ -268,7 +283,7 @@ impl AudioManager {
                 let mut dec: Vec<f32> = Vec::new();
                 for data in data {
                     let mut out = vec![0f32; FRAME_SIZE];
-                    if let Ok(len) = self.decoder.decode_float(&data, &mut out, false)
+                    if let Ok(len) = player_info.decoder.decode_float(&data, &mut out, false)
                         && len != 0
                     {
                         dec.extend(&out[..len])

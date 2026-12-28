@@ -471,12 +471,12 @@ impl EntityID {
                 .any(|e| e == &GameEffectData::Normal(GameEffectEnum::OnFire))
             {
                 let _ = damage.set_m_fire_probability(100);
-                let _ = damage.set_m_fire_probability(1600);
-                let _ = damage.set_m_fire_probability(1600);
+                let _ = damage.set_m_fire_frames_left(1600);
+                let _ = damage.set_m_fire_duration_frames(1600);
             } else {
                 let _ = damage.set_m_fire_probability(0);
-                let _ = damage.set_m_fire_probability(0);
-                let _ = damage.set_m_fire_probability(0);
+                let _ = damage.set_m_fire_frames_left(0);
+                let _ = damage.set_m_fire_duration_frames(0);
             }
         }
         Ok(())

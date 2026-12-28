@@ -165,10 +165,6 @@ impl Modmanager {
                         let promise = Promise::spawn_thread("release-request", move || {
                             mod_downloader_for(tag, download_path)
                         });
-                        // Make sure we are deleting the right thing
-                        assert!(mod_path.ends_with("quant.ew"));
-                        fs::remove_dir_all(mod_path).ok();
-                        info!("Current mod deleted");
                         info!("Switching to DownloadMod state");
                         self.state = State::DownloadMod(promise)
                     }
@@ -202,6 +198,12 @@ impl Modmanager {
                                     Ok(_) => {
                                         let promise: Promise<Result<(), ReleasesError>> =
                                             Promise::spawn_thread("unpack", move || {
+                                                // Only now, so that a failed download
+                                                // leaves the current mod in place.
+                                                // Make sure we are deleting the right thing
+                                                assert!(directory.ends_with("quant.ew"));
+                                                fs::remove_dir_all(&directory).ok();
+                                                info!("Current mod deleted");
                                                 extract_and_remove_zip(&path, &directory)
                                             });
                                         info!("Switching to UnpackMod state");

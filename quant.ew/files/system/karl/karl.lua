@@ -8,6 +8,7 @@ local my_karl
 
 local gui = GuiCreate()
 
+rpc.opts_reliable()
 function rpc.kill_karl()
     for _, entity in ipairs(EntityGetWithTag("racing_cart")) do
         local com = EntityGetFirstComponentIncludingDisabled(entity, "VariableStorageComponent", "ew_karl")

@@ -2,7 +2,7 @@ use std::mem;
 
 use bitcode::{Decode, Encode};
 use rstar::{RTree, primitives::GeomWithData};
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 use shared::des::{
     DesToProxy, FullEntityData, Gid, ProxyToDes, REQUEST_AUTHORITY_RADIUS, UpdateOrUpload,
     UpdatePosition,
@@ -13,8 +13,8 @@ use crate::bookkeeping::save_state::{SaveState, SaveStateEntry};
 
 use super::omni::OmniPeerId;
 
-#[derive(Encode, Decode, Default)]
-struct EntityStorage {
+#[derive(Encode, Decode, Default, Clone)]
+pub(crate) struct EntityStorage {
     entities: FxHashMap<Gid, FullEntityData>,
 }
 
@@ -27,6 +27,8 @@ pub(crate) struct DesManager {
     entity_storage: EntityStorage,
     rtree: RTree<GeomWithData<[i64; 2], Gid>>,
     authority: FxHashMap<Gid, OmniPeerId>,
+    /// Peers without a running game, they can't take care of any entities.
+    gone: FxHashSet<OmniPeerId>,
     pending_messages: Vec<(OmniPeerId, ProxyToDes)>,
     save_state: SaveState,
 }
@@ -49,6 +51,7 @@ impl DesManager {
             entity_storage,
             rtree,
             authority: Default::default(),
+            gone: Default::default(),
             pending_messages: Vec::new(),
             save_state,
             is_host,
@@ -107,6 +110,7 @@ impl DesManager {
 
     pub(crate) fn handle_noita_msg(&mut self, source: OmniPeerId, msg: DesToProxy) {
         // TODO maybe check that authorities are correct?
+        self.gone.remove(&source);
         match msg {
             DesToProxy::UpdateWand(gid, wand) => {
                 self.entity_storage
@@ -117,8 +121,9 @@ impl DesManager {
             DesToProxy::DeleteEntity(gid, ent) => {
                 if self.entity_storage.entities.contains_key(&gid) {
                     self.authority.remove(&gid);
-                    self.entity_storage.entities.remove(&gid);
+                    // Needs the position from entity storage.
                     self.remove_gid_from_tree(gid);
+                    self.entity_storage.entities.remove(&gid);
                 } else if let Some(ent) = ent {
                     self.pending_messages
                         .push((source, ProxyToDes::DeleteEntity(ent)));
@@ -163,6 +168,13 @@ impl DesManager {
                     self.handle_update(update, source)
                 }
             }
+            DesToProxy::TransferAuthorityTo(gid, peer_id)
+                if self.gone.contains(&OmniPeerId::from(peer_id)) =>
+            {
+                // Let whoever is nearby pick it up instead.
+                self.authority.remove(&gid);
+                self.add_gid_to_tree(gid);
+            }
             DesToProxy::TransferAuthorityTo(gid, peer_id) => {
                 if let Some(entity) = self.entity_storage.entities.get(&gid).cloned() {
                     //info!("Transferring authority over entity from {source:?} to {peer_id:?}");
@@ -179,6 +191,7 @@ impl DesManager {
     pub(crate) fn noita_disconnected(&mut self, source: OmniPeerId) {
         // TODO also remove entities from affected clients faster.
         info!("Peer {source} disconnected, freeing entities that were under authority");
+        self.gone.insert(source);
         let mut free_again = Vec::new();
         self.authority.retain(|gid, authority| {
             let remove = source == *authority;
@@ -194,6 +207,10 @@ impl DesManager {
 
     pub(crate) fn pending_messages(&mut self) -> Vec<(OmniPeerId, ProxyToDes)> {
         mem::take(&mut self.pending_messages)
+    }
+
+    pub(crate) fn snapshot(&self) -> EntityStorage {
+        self.entity_storage.clone()
     }
 
     pub(crate) fn reset(&mut self) {

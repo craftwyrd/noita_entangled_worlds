@@ -141,8 +141,6 @@ pvp.players_by_floor = {}
 
 local hm_x = 0
 
-local hm_y
-
 local temp_ase
 
 pvp.last_damage = nil
@@ -173,7 +171,7 @@ local function create_board()
         EntityKill(ent)
     end
     boards = {}
-    if hm_y == nil then
+    if pvp.hm_y == nil then
         return
     end
     local sorted = {}
@@ -196,7 +194,7 @@ local function create_board()
         if i > 8 then
             x = x + 100
         end
-        local y = hm_y - 26 + ((i - 1) % 4) * 18
+        local y = pvp.hm_y - 26 + ((i - 1) % 4) * 18
         EntitySetTransform(ent, x, y)
         nickname.add_label(ent, tostring(n), "data/fonts/font_pixel_white.xml", 0.75, 0.5, -12, -6)
         table.insert(boards, ent)
@@ -208,6 +206,7 @@ local function create_board()
     end
 end
 
+rpc.opts_reliable()
 function rpc.recv_player_num(num, peer)
     player_count = num + 1
     if ctx.my_id == peer then
@@ -221,7 +220,7 @@ function rpc.recv_player_num(num, peer)
         GlobalsSetValue("ew_pw", tostring(my_pw))
     end
     GlobalsSetValue("ew_player_count", tostring(player_count))
-    if hm_y == nil then
+    if pvp.hm_y == nil then
         rpc.add_floor(pvp.floor, true)
     end
 end
@@ -235,9 +234,35 @@ function rpc.get_player_num()
     end
 end
 
+local function is_present(peer_id)
+    return peer_id == ctx.my_id or (ctx.players[peer_id] ~= nil and not ctx.players[peer_id].dc)
+end
+
+-- Unlike player_count, which is used to number players, doesn't include those who left.
+local function present_count()
+    local n = 1
+    for peer_id, _ in pairs(ctx.players) do
+        if peer_id ~= ctx.my_id and is_present(peer_id) then
+            n = n + 1
+        end
+    end
+    return n
+end
+
+local function forget_absent_players()
+    for _, peers in pairs(pvp.players_by_floor) do
+        for peer_id, _ in pairs(peers) do
+            if not is_present(peer_id) then
+                peers[peer_id] = nil
+            end
+        end
+    end
+end
+
 local tmr
 
 rpc.opts_everywhere()
+rpc.opts_reliable()
 function rpc.win(num)
     GamePrint(ctx.rpc_player_data.name .. " wins, score: " .. tostring(num))
     local n = pvp.floor % #names_by_floor
@@ -250,8 +275,8 @@ function rpc.win(num)
     if ctx.my_id == ctx.rpc_peer_id and ctx.proxy_opt.chest_on_win then
         local dx = pvp.floor
         local dy = chunks_by_floor[n][1][1] - my_wins
-        local ent = EntityLoad("data/entities/items/pickup/chest_random.xml", hm_x - 600 + dx, hm_y + 40 + dy)
-        EntitySetTransform(ent, hm_x - 600, hm_y + 40)
+        local ent = EntityLoad("data/entities/items/pickup/chest_random.xml", hm_x - 600 + dx, pvp.hm_y + 40 + dy)
+        EntitySetTransform(ent, hm_x - 600, pvp.hm_y + 40)
         ewext.notrack(ent)
     end
     if ctx.is_host then
@@ -260,6 +285,7 @@ function rpc.win(num)
 end
 
 rpc.opts_everywhere()
+rpc.opts_reliable()
 function rpc.died(f)
     if player_died[f] == nil then
         player_died[f] = {}
@@ -290,7 +316,7 @@ function rpc.add_floor(f, ping, msg)
         end
         GamePrint(ctx.rpc_player_data.name .. " has entered: " .. names_by_floor[n])
     end
-    if ping and ctx.rpc_peer_id ~= ctx.my_id and hm_y == nil then
+    if ping and ctx.rpc_peer_id ~= ctx.my_id and pvp.hm_y == nil then
         rpc.add_floor(pvp.floor, false, false)
     end
 end
@@ -321,6 +347,7 @@ local function tp(x, y)
     end)
 end
 
+rpc.opts_reliable()
 function rpc.give_gold(peer, gold)
     if peer == ctx.my_id then
         local wallet = EntityGetFirstComponentIncludingDisabled(ctx.my_player.entity, "WalletComponent")
@@ -406,7 +433,7 @@ local function spawn_items(x, y)
                 EntitySetTransform(ent, x + (i - 1) * item_width, y)
             end
         end
-        local reroll = EntityGetClosestWithTag("perk_reroll_machine")
+        local reroll = EntityGetClosestWithTag(x, y, "perk_reroll_machine")
         if reroll ~= nil then
             EntitySetComponentsWithTagEnabled(reroll, "shop_cost", true)
             EntitySetComponentsWithTagEnabled(reroll, "perk_reroll_disable", true)
@@ -419,8 +446,8 @@ dofile_once("data/scripts/perks/perk.lua")
 function pvp.move_next_hm(died)
     local inv = EntityGetFirstComponentIncludingDisabled(ctx.my_player.entity, "InventoryGuiComponent")
     EntitySetComponentIsEnabled(ctx.my_player.entity, inv, false)
-    hm_y = hm_ys[math.min(pvp.floor, #hm_ys)]
-    tp(hm_x - 677, hm_y)
+    pvp.hm_y = hm_ys[math.min(pvp.floor, #hm_ys)]
+    tp(hm_x - 677, pvp.hm_y)
     if pvp.floor > #hm_ys then
         local x, y = hm_x - 480, 10564
         EntityLoad("data/entities/items/pickup/heart_fullhp_temple.xml", x - 16, y)
@@ -448,7 +475,7 @@ function pvp.move_next_hm(died)
                             "lost "
                                 .. tostring(math.ceil(gold * rt))
                                 .. " gold from dying to: "
-                                .. ctx.players[pvp.last_damage].name
+                                .. player_fns.nickname_of_peer(pvp.last_damage)
                         )
                     end
                 end
@@ -545,7 +572,7 @@ function pvp.teleport_into_biome()
             LoadPixelScene("mods/quant.ew/files/system/pvp/tp.png", "", x - 6, y - 6, "", true, true)
         end
     end)
-    hm_y = nil
+    pvp.hm_y = nil
 end
 
 local gui
@@ -566,10 +593,10 @@ rpc.opts_everywhere()
 rpc.opts_reliable()
 function rpc.timer_ended(is_hm)
     if is_hm then
-        if hm_y ~= nil then
+        if pvp.hm_y ~= nil then
             pvp.teleport_into_biome()
         end
-    elseif hm_y == nil then
+    elseif pvp.hm_y == nil then
         pvp.move_next_hm(false)
     end
 end
@@ -579,7 +606,7 @@ local is_hm
 function pvp.on_world_update_host()
     if ctx.proxy_opt.timed then
         if tmr == nil then
-            if hm_y ~= nil then
+            if pvp.hm_y ~= nil then
                 tmr = 60 * ctx.proxy_opt.time_in
                 is_hm = true
             else
@@ -603,7 +630,7 @@ function pvp.on_world_update_host()
             end
         end
         if is_hm then
-            if n == player_count then
+            if n == present_count() then
                 tmr = nil
             end
         elseif n == 0 then
@@ -631,10 +658,27 @@ function pvp.on_world_update()
                 my_pw = 1
                 player_count = 1
                 hm_x = BiomeMapGetSize() * 512
+                GlobalsSetValue("ew_num", tostring(my_num))
+                GlobalsSetValue("ew_pw", tostring(my_pw))
+                GlobalsSetValue("ew_player_count", tostring(player_count))
             else
                 rpc.get_player_num()
             end
             pvp.teleport_into_biome()
+        else
+            -- Continuing a run.
+            hm_x = my_pw * BiomeMapGetSize() * 512
+            local my_x, my_y = EntityGetTransform(ctx.my_player.entity)
+            if math.abs(math.floor(hm_x / 512) - math.floor(my_x / 512)) <= 8 then
+                for _, y in ipairs(hm_ys) do
+                    if math.floor(y / 512) == math.floor(my_y / 512) then
+                        pvp.hm_y = y
+                    end
+                end
+            end
+            if pvp.hm_y == nil then
+                rpc.add_floor(pvp.floor, true)
+            end
         end
         if ctx.proxy_opt.timed then
             GuiStartFrame(gui)
@@ -643,11 +687,14 @@ function pvp.on_world_update()
     if ctx.proxy_opt.timed then
         GuiText(gui, 128, 0, math.ceil(time / 60))
     end
+    if GameGetFrameNum() % 60 == 31 then
+        forget_absent_players()
+    end
     local x, y = EntityGetTransform(ctx.my_player.entity)
     if
-        hm_y ~= nil
+        pvp.hm_y ~= nil
         and (
-            math.floor(hm_y / 512) ~= math.floor(y / 512)
+            math.floor(pvp.hm_y / 512) ~= math.floor(y / 512)
             or math.abs(math.floor(hm_x / 512) - math.floor(x / 512)) > 8
         )
     then
@@ -668,13 +715,16 @@ function pvp.on_world_update()
             player_died[pvp.floor] = {}
         end
         local dead = 0
-        for _, _ in pairs(player_died[pvp.floor]) do
-            dead = dead + 1
+        for _, peer_id in pairs(player_died[pvp.floor]) do
+            if is_present(peer_id) then
+                dead = dead + 1
+            end
         end
+        local players = present_count()
         if
-            player_count ~= 1
+            players ~= 1
             and GameGetFrameNum() % 60 == 32
-            and #player_died[pvp.floor] == player_count - 1
+            and dead == players - 1
             and not table.contains(player_died[pvp.floor], ctx.my_id)
         then
             pvp.move_next_hm(false)
@@ -683,7 +733,7 @@ function pvp.on_world_update()
             rpc.win(my_wins)
         end
     end
-    if hm_y == nil then
+    if pvp.hm_y == nil then
         if GameGetFrameNum() % 121 == 27 then
             local ents = EntityGetWithTag("item_perk") or {}
             for _, ent in ipairs(ents) do

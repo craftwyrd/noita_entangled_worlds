@@ -45,7 +45,7 @@ shlex = "1.3.0"
 quick-xml = { version = "0.37.0", features = ["serialize"] }
 dashmap = "6.0.1"
 eyre = "0.6.12"
-tokio = { version = "1.40.0", features = ["macros", "rt-multi-thread"] }
+tokio = { version = "1.40.0", features = ["macros", "rt-multi-thread", "signal"] }
 tracing-appender = "0.2.3"
 shared = {path = "../shared"}
 rstar = "0.12.2"

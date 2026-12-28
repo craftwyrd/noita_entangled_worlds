@@ -1,15 +1,14 @@
 use std::marker::PhantomData;
 
-use bitcode::{DecodeOwned, Encode};
+use bitcode::DecodeOwned;
 use quinn::{RecvStream, SendStream};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tracing::trace;
 
 use super::DirectConnectionError;
 
-pub(crate) struct SendMessageStream<Msg> {
+pub(crate) struct SendMessageStream {
     inner: SendStream,
-    _phantom: PhantomData<fn(Msg)>,
 }
 
 pub(crate) struct RecvMessageStream<Msg> {
@@ -17,15 +16,13 @@ pub(crate) struct RecvMessageStream<Msg> {
     _phantom: PhantomData<fn() -> Msg>,
 }
 
-impl<Msg: Encode> SendMessageStream<Msg> {
+impl SendMessageStream {
     pub(crate) fn new(inner: SendStream) -> Self {
-        Self {
-            inner,
-            _phantom: PhantomData,
-        }
+        Self { inner }
     }
 
-    async fn send_raw(&mut self, msg: &[u8]) -> Result<(), DirectConnectionError> {
+    /// `msg` has to be already encoded.
+    pub(crate) async fn send_raw(&mut self, msg: &[u8]) -> Result<(), DirectConnectionError> {
         self.inner
             .write_u32(
                 msg.len()
@@ -39,11 +36,6 @@ impl<Msg: Encode> SendMessageStream<Msg> {
             .await
             .map_err(|_err| DirectConnectionError::MessageIoFailed)?;
         Ok(())
-    }
-
-    pub(crate) async fn send(&mut self, msg: &Msg) -> Result<(), DirectConnectionError> {
-        let msg = bitcode::encode(msg);
-        self.send_raw(&msg).await
     }
 }
 

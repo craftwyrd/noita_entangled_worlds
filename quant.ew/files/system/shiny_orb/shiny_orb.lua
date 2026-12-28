@@ -11,18 +11,23 @@ function rpc.kicked_orb(gid, rx, ry, greed)
         return
     end
     local old = SetRandomSeed
+    local old_updated_entity = GetUpdatedEntityID
     function SetRandomSeed()
         old(rx, ry)
     end
     function GetUpdatedEntityID()
         return entity_id
     end
-    if greed then
-        dofile("data/scripts/items/gold_orb_greed.lua")
-    else
-        dofile("data/scripts/items/gold_orb.lua")
-    end
-    drop()
+    util.tpcall(function()
+        if greed then
+            dofile("data/scripts/items/gold_orb_greed.lua")
+        else
+            dofile("data/scripts/items/gold_orb.lua")
+        end
+        drop()
+    end)
+    SetRandomSeed = old
+    GetUpdatedEntityID = old_updated_entity
 end
 
 util.add_cross_call("ew_kicked_orb", function(entity, entity_who_kicked, greed)

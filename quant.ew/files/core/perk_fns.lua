@@ -191,6 +191,12 @@ function perk_fns.update_perks(perk_data, player_data)
     lazyload()
     local entity = player_data.entity
     local current_counts = util.get_ent_variable(entity, "ew_current_perks") or {}
+    -- Perks that player has none of aren't sent.
+    for perk_id, _ in pairs(current_counts) do
+        if perk_data[perk_id] == nil then
+            perk_data[perk_id] = 0
+        end
+    end
     for perk_id, count in pairs(perk_data) do
         local current = (current_counts[perk_id] or 0)
         local diff = count - current

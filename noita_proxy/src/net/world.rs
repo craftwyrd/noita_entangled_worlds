@@ -5,10 +5,12 @@ use rayon::iter::IntoParallelIterator;
 use rayon::iter::ParallelIterator;
 use rustc_hash::{FxHashMap, FxHashSet};
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::f32::consts::TAU;
 use std::sync::mpsc;
-use std::sync::mpsc::{Receiver, Sender};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 use std::{cmp, env, mem, thread};
 use tracing::{debug, info, warn};
@@ -234,6 +236,49 @@ pub(crate) enum ExTarget {
     RayRad((u64, u64)),
 }
 
+#[derive(Clone)]
+enum RayChunk {
+    Loaded(Arc<Chunk>),
+    /// Storage is the most recent source, yet has no data. Rays stop here.
+    Blocked,
+    Unknown,
+}
+
+/// All rays of an explosion start in the same chunk and mostly cross the same
+/// few around it, so those are decoded once per explosion. Limited to an area
+/// around the center to keep the memory use of huge explosions in check.
+struct RayChunkCache {
+    min: ChunkCoord,
+    side: i32,
+    chunks: Vec<OnceLock<RayChunk>>,
+}
+
+impl RayChunkCache {
+    const MAX_RADIUS: u64 = 8;
+
+    fn new(x: i32, y: i32, r: u64) -> Self {
+        let radius = (r / CHUNK_SIZE as u64 + 1).min(Self::MAX_RADIUS) as i32;
+        let side = radius * 2 + 1;
+        Self {
+            min: ChunkCoord(
+                x.div_euclid(CHUNK_SIZE as i32) - radius,
+                y.div_euclid(CHUNK_SIZE as i32) - radius,
+            ),
+            side,
+            chunks: (0..side * side).map(|_| OnceLock::new()).collect(),
+        }
+    }
+
+    fn get(&self, world: &WorldManager, coord: ChunkCoord) -> RayChunk {
+        let (x, y) = (coord.0 - self.min.0, coord.1 - self.min.1);
+        if !(0..self.side).contains(&x) || !(0..self.side).contains(&y) {
+            return world.ray_chunk(coord);
+        }
+        let slot = &self.chunks[(y * self.side + x) as usize];
+        slot.get_or_init(|| world.ray_chunk(coord)).clone()
+    }
+}
+
 impl WorldManager {
     #[allow(clippy::type_complexity)]
     pub(crate) fn new(
@@ -255,10 +300,16 @@ impl WorldManager {
             let mut mats = Default::default();
             let mut chunks = Vec::new();
             loop {
+                // Ends together with the WorldManager.
+                let first = match recv.recv_timeout(Duration::from_millis(16)) {
+                    Ok(chunk) => Some(chunk),
+                    Err(RecvTimeoutError::Timeout) => None,
+                    Err(RecvTimeoutError::Disconnected) => return,
+                };
                 while let Ok(mat) = rxm.try_recv() {
                     mats = mat;
                 }
-                while let Ok((c, data)) = recv.try_recv() {
+                for (c, data) in first.into_iter().chain(recv.try_iter()) {
                     if is_host {
                         let _ = tsx.send((c, data.clone()));
                     }
@@ -269,7 +320,6 @@ impl WorldManager {
                         let _ = send.send((c, create_image(data, &mats)));
                     }
                 }
-                thread::sleep(Duration::from_millis(16));
             }
         });
         let chunk_storage: FxHashMap<ChunkCoord, ChunkData> = save_state.load().unwrap_or_default();
@@ -690,12 +740,53 @@ impl WorldManager {
     /// Storage is only written when authority changes hands, so chunks that are
     /// still in use have to be copied there before saving.
     fn store_live_chunks(&mut self) {
-        let live: Vec<_> = self
-            .chunk_state
+        let live = self.live_chunks();
+        self.chunk_storage.extend(live);
+    }
+
+    fn live_chunks(&self) -> Vec<(ChunkCoord, ChunkData)> {
+        self.chunk_state
             .keys()
             .filter_map(|chunk| Some((*chunk, self.live_chunk_data(*chunk)?)))
+            .collect()
+    }
+
+    /// What `drop` would save if the run ended now.
+    pub(crate) fn snapshot(&self) -> FxHashMap<ChunkCoord, ChunkData> {
+        let mut chunks = self.chunk_storage.clone();
+        chunks.extend(self.live_chunks());
+        chunks
+    }
+
+    /// Our own game is gone, while the proxy and the run go on. A restarted game
+    /// loads its own, possibly outdated, terrain, so nothing we knew about our
+    /// chunks applies to it.
+    pub(crate) fn handle_own_game_closed(&mut self) {
+        if self.is_host {
+            self.store_live_chunks();
+        }
+        let listening: Vec<_> = self
+            .chunk_state
+            .iter()
+            .filter_map(|(chunk, state)| match state {
+                ChunkState::Listening { authority, .. }
+                | ChunkState::WantToGetAuth { authority, .. } => Some((*chunk, *authority)),
+                _ => None,
+            })
             .collect();
-        self.chunk_storage.extend(live);
+        for (chunk, authority) in listening {
+            self.emit_msg(
+                Destination::Peer(authority),
+                WorldNetMessage::ListenStopRequest { chunk },
+            );
+        }
+        self.inbound_model.reset();
+        self.outbound_model.reset();
+        self.chunk_state.clear();
+        self.chunk_last_update.clear();
+        self.last_request_priority.clear();
+        self.is_storage_recent.clear();
+        self.handle_peer_left(self.my_peer_id);
     }
 
     pub(crate) fn reset(&mut self) {
@@ -1515,7 +1606,7 @@ impl WorldManager {
                 } else if let Some(chunk_encoded) = self
                     .outbound_model
                     .get_chunk_data(coord)
-                    .or(self.inbound_model.get_chunk_data(coord))
+                    .or_else(|| self.inbound_model.get_chunk_data(coord))
                 {
                     del = true;
                     chunk_encoded.apply_to_chunk(&mut chunk);
@@ -1626,7 +1717,7 @@ impl WorldManager {
                 } else if let Some(chunk_encoded) = self
                     .outbound_model
                     .get_chunk_data(coord)
-                    .or(self.inbound_model.get_chunk_data(coord))
+                    .or_else(|| self.inbound_model.get_chunk_data(coord))
                 {
                     del = true;
                     chunk_encoded.apply_to_chunk(&mut chunk);
@@ -1678,10 +1769,33 @@ impl WorldManager {
             }
         }
     }
+    fn ray_chunk(&self, coord: ChunkCoord) -> RayChunk {
+        let data = if self.is_storage_recent.contains(&coord) {
+            match self.chunk_storage.get(&coord) {
+                Some(data) => Cow::Borrowed(data),
+                None => return RayChunk::Blocked,
+            }
+        } else if let Some(data) = self
+            .outbound_model
+            .get_chunk_data(coord)
+            .or_else(|| self.inbound_model.get_chunk_data(coord))
+        {
+            Cow::Owned(data)
+        } else if let Some(data) = self.chunk_storage.get(&coord) {
+            Cow::Borrowed(data)
+        } else {
+            return RayChunk::Unknown;
+        };
+        let mut chunk = Chunk::default();
+        data.apply_to_chunk(&mut chunk);
+        RayChunk::Loaded(Arc::new(chunk))
+    }
+
     #[allow(clippy::too_many_arguments)]
     #[allow(clippy::type_complexity)]
     fn do_ray(
         &self,
+        cache: &RayChunkCache,
         mut x: i32,
         mut y: i32,
         end_x: i32,
@@ -1700,27 +1814,14 @@ impl WorldManager {
         let sy = if y < end_y { 1 } else { -1 };
         let mut err = if dx > dy { dx } else { -dy } / 2;
         let mut e2;
-        let mut working_chunk = Chunk::default();
         let mut last_co = ChunkCoord(
             x.div_euclid(CHUNK_SIZE as i32),
             y.div_euclid(CHUNK_SIZE as i32),
         );
-        if self.is_storage_recent.contains(&last_co) {
-            if let Some(c) = self.chunk_storage.get(&last_co) {
-                c.apply_to_chunk(&mut working_chunk);
-            } else {
-                return (None, 0, None);
-            }
-        } else if let Some(c) = self
-            .outbound_model
-            .get_chunk_data(last_co)
-            .or(self.inbound_model.get_chunk_data(last_co))
-        {
-            c.apply_to_chunk(&mut working_chunk);
-        } else if let Some(c) = self.chunk_storage.get(&last_co) {
-            c.apply_to_chunk(&mut working_chunk);
-        } else {
-            return (None, ray, None);
+        let mut working_chunk = match cache.get(self, last_co) {
+            RayChunk::Loaded(chunk) => chunk,
+            RayChunk::Blocked => return (None, 0, None),
+            RayChunk::Unknown => return (None, ray, None),
         };
         let mut last_coord = None;
         let mut ret = 0;
@@ -1731,23 +1832,13 @@ impl WorldManager {
                     y.div_euclid(CHUNK_SIZE as i32),
                 );
                 if co != last_co {
-                    if self.is_storage_recent.contains(&co) {
-                        if let Some(c) = self.chunk_storage.get(&co) {
-                            c.apply_to_chunk(&mut working_chunk);
-                        } else {
-                            return (None, 0, None);
+                    working_chunk = match cache.get(self, co) {
+                        RayChunk::Loaded(chunk) => chunk,
+                        RayChunk::Blocked => return (None, 0, None),
+                        RayChunk::Unknown => {
+                            ret = 17;
+                            continue;
                         }
-                    } else if let Some(c) = self
-                        .outbound_model
-                        .get_chunk_data(co)
-                        .or(self.inbound_model.get_chunk_data(co))
-                    {
-                        c.apply_to_chunk(&mut working_chunk)
-                    } else if let Some(c) = self.chunk_storage.get(&co) {
-                        c.apply_to_chunk(&mut working_chunk)
-                    } else {
-                        ret = 17;
-                        continue;
                     };
                     last_co = co;
                 }
@@ -1797,6 +1888,7 @@ impl WorldManager {
         } = ex;
         let rays = get_ray(r);
         let t = TAU / rays as f32;
+        let cache = RayChunkCache::new(x, y, r);
         let results: Vec<(u64, u64, Option<ChunkCoord>)> = (0..rays)
             .into_par_iter()
             .map(|n| {
@@ -1806,7 +1898,7 @@ impl WorldManager {
                 let mult = (((theta + TAU / 8.0) % (TAU / 4.0)) - TAU / 8.0)
                     .cos()
                     .recip();
-                let (u, v, c) = self.do_ray(x, y, end_x, end_y, ray, d, mult);
+                let (u, v, c) = self.do_ray(&cache, x, y, end_x, end_y, ray, d, mult);
                 (
                     if let Some((ex, ey)) = u {
                         let dx = ex.abs_diff(x) as u64;
@@ -2035,7 +2127,7 @@ impl WorldManager {
                 } else if let Some(chunk_encoded) = self
                     .outbound_model
                     .get_chunk_data(coord)
-                    .or(self.inbound_model.get_chunk_data(coord))
+                    .or_else(|| self.inbound_model.get_chunk_data(coord))
                 {
                     del = true;
                     chunk_encoded.apply_to_chunk(&mut chunk);

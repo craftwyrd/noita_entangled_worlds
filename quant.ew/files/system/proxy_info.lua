@@ -3,9 +3,7 @@ local module = {}
 local ptt = 0
 
 function module.on_world_update()
-    if GameGetFrameNum() % 4 ~= 2 then
-        return
-    end
+    -- Has to run every frame, a key is "just down" for only one of them.
     local rebind = tonumber(ModSettingGet("quant.ew.rebind_ptt") or 42)
     if ModSettingGet("quant.ew.ptt_toggle") then
         if InputIsKeyJustDown(rebind) then
@@ -20,6 +18,9 @@ function module.on_world_update()
         if InputIsKeyDown(rebind) then
             ptt = 1
         end
+    end
+    if GameGetFrameNum() % 4 ~= 2 then
+        return
     end
     local x, y = GameGetCameraPos()
     local mx, my = EntityGetTransform(ctx.my_player.entity)

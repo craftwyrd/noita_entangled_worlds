@@ -70,6 +70,8 @@ impl Deref for NetManStopOnDrop {
 impl Drop for NetManStopOnDrop {
     fn drop(&mut self) {
         self.0.continue_running.store(false, Ordering::Relaxed);
-        self.1.take().unwrap().join().unwrap();
+        if self.1.take().unwrap().join().is_err() {
+            tracing::error!("Net thread panicked");
+        }
     }
 }

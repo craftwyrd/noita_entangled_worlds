@@ -1,6 +1,7 @@
 local sampo = {}
 local rpc = net.new_rpc_namespace()
 local first = true
+rpc.opts_reliable()
 function rpc.spawn_sampo()
     if ctx.is_host then
         local x, y = EntityGetTransform(ctx.my_player.entity)

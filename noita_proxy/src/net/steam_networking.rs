@@ -1,5 +1,5 @@
 use std::{
-    collections::{HashMap, VecDeque},
+    collections::{HashMap, HashSet, VecDeque},
     fmt::Display,
     mem,
     sync::Mutex,
@@ -210,6 +210,8 @@ struct Connections {
 
     peers: DashMap<SteamId, ConnectionState>,
     connected: Mutex<Vec<SteamId>>,
+    /// Peers whose established connection broke and is being recreated.
+    reconnecting: Mutex<HashSet<SteamId>>,
     /// Lock before `peers` when taking both.
     backlogs: Mutex<HashMap<SteamId, SendBacklog>>,
 }
@@ -231,6 +233,7 @@ impl Connections {
 
             peers: Default::default(),
             connected: Default::default(),
+            reconnecting: Default::default(),
             backlogs: Default::default(),
         }
     }
@@ -303,6 +306,7 @@ impl Connections {
                                 *state.key()
                             );
                             self.connected.lock().unwrap().push(*state.key());
+                            self.reconnecting.lock().unwrap().remove(state.key());
                             state.value_mut().switch_to_connected();
                             all_connected = false;
                         }
@@ -344,8 +348,9 @@ impl Connections {
                                 *state.key()
                             );
                             pending_reconnect.push(*state.key());
-                            // TODO: signal that reconnect happened.
-                            // Several things should be reset on it, as we certainly lost several messages during it.
+                            // Reliable messages are backlogged from now on. Those already handed
+                            // to the broken connection may still be lost.
+                            self.reconnecting.lock().unwrap().insert(*state.key());
                             all_connected = false;
                         }
                     }
@@ -384,6 +389,7 @@ impl Connections {
     fn disconnect(&self, id: SteamId) {
         info!("Removing connection to peer {:?}", id);
         self.peers.remove(&id);
+        self.reconnecting.lock().unwrap().remove(&id);
         self.backlogs.lock().unwrap().remove(&id);
     }
 
@@ -404,6 +410,10 @@ impl Connections {
         // Don't overtake anything already waiting.
         if let Some(backlog) = backlogs.get_mut(&peer) {
             backlog.push(msg.to_vec());
+            return Ok(());
+        }
+        if self.reconnecting.lock().unwrap().contains(&peer) {
+            backlogs.insert(peer, SendBacklog::new(msg.to_vec(), Instant::now()));
             return Ok(());
         }
         match self.send_now(peer, SendFlags::RELIABLE, msg) {
@@ -589,6 +599,7 @@ impl SteamPeer {
                                             remote_version,
                                             Version::current()
                                         );
+                                        matchmaking.leave_lobby(id);
                                         SteamEvent::LobbyJoinError(ConnectError::VersionMismatch { remote_version })
                                     } else {
                                         SteamEvent::LobbyCreatedOrJoined(id)
@@ -596,6 +607,7 @@ impl SteamPeer {
                                 }
                                 None => {
                                     warn!("Could not connect: version data missing/could not be parsed");
+                                    matchmaking.leave_lobby(id);
                                     SteamEvent::LobbyJoinError(ConnectError::VersionMissing)
                                 }
                             }

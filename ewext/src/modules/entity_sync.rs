@@ -359,14 +359,10 @@ impl EntitySync {
                 self.local_diff_model.got_authoritys(full_entity_data);
             }
             shared::des::ProxyToDes::RemoveEntities(peer) => {
+                self.interest_tracker.remove_peer(peer);
                 if let Some(remote) = self.remote_models.remove(&peer) {
                     remote.remove_entities(&mut self.entity_manager)?
                 }
-                self.interest_tracker.remove_peer(peer);
-                let _ = crate::ExtState::with_global(|state| {
-                    state.fps_by_player.remove(&peer);
-                    state.player_entity_map.remove_by_left(&peer);
-                });
             }
             shared::des::ProxyToDes::DeleteEntity(entity) => {
                 EntityID(entity).kill();

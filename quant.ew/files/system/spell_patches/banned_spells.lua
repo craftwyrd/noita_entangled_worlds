@@ -16,11 +16,16 @@ local function contains(table, element)
     end
 end
 local t = string_split(CrossCall("ew_banned_spells"), ",")
+-- Every matching spell may be banned.
+local MAX_TRIES = 200
 local old = GetRandomActionWithType
 function GetRandomActionWithType(...)
     local n = old(...)
     local a = { ... }
-    while contains(t, n) do
+    for _ = 1, MAX_TRIES do
+        if not contains(t, n) then
+            break
+        end
         a[1] = a[1] + 1
         a[2] = a[2] + 1
         n = old(unpack(a))
@@ -31,7 +36,10 @@ local old2 = GetRandomAction
 function GetRandomAction(...)
     local n = old2(...)
     local a = { ... }
-    while contains(t, n) do
+    for _ = 1, MAX_TRIES do
+        if not contains(t, n) then
+            break
+        end
         a[1] = a[1] + 1
         a[2] = a[2] + 1
         n = old2(unpack(a))

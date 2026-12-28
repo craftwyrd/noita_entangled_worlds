@@ -15,8 +15,6 @@ use crate::{
     releases::{Downloader, ReleasesError, Version, get_latest_release},
 };
 
-use super::self_restart::SelfRestarter;
-
 struct VersionCheckResult {
     newest: Version,
     ord: Ordering,
@@ -70,7 +68,7 @@ impl SelfUpdateManager {
             match self.latest_check.ready() {
                 Some(&Some(VersionCheckResult {
                     newest: _,
-                    ord: Ordering::Equal,
+                    ord: Ordering::Equal | Ordering::Less,
                 })) => {
                     ui.label(tr("version_latest"));
                 }
@@ -95,7 +93,15 @@ impl SelfUpdateManager {
         });
     }
 
-    pub fn self_update(&mut self, ui: &mut Ui) {
+    /// Leaves the update page, so that the update can be started again later.
+    pub fn cancel(&mut self) {
+        self.request_update = false;
+        self.state = State::Initial;
+    }
+
+    /// Returns true when the update is installed and the proxy has to be restarted.
+    pub fn self_update(&mut self, ui: &mut Ui) -> bool {
+        let mut restart = false;
         let ctx = ui.ctx();
         match &self.state {
             State::Initial => {
@@ -122,8 +128,11 @@ impl SelfUpdateManager {
                             let State::Download(promise) = mem::take(&mut self.state) else {
                                 unreachable!();
                             };
-                            self.state =
-                                State::ReleasesError(promise.block_and_take().err().unwrap())
+                            let result = promise.block_and_take().and_then(|d| d.into_ready());
+                            self.state = match result {
+                                Ok(()) => State::Initial,
+                                Err(err) => State::ReleasesError(err),
+                            }
                         }
                         None => {}
                     }
@@ -137,7 +146,7 @@ impl SelfUpdateManager {
             State::Unpack(promise) => match promise.ready() {
                 Some(Ok(_)) => {
                     ui.label(tr("selfupdate_updated"));
-                    let _ = SelfRestarter::new().and_then(|mut r| r.restart());
+                    restart = true;
                 }
                 Some(Err(err)) => {
                     ui.label(format!("Could not update proxy: {err}"));
@@ -155,6 +164,7 @@ impl SelfUpdateManager {
                 ui.label(format!("Encountered an error:\n{err}"));
             }
         }
+        restart
     }
 }
 

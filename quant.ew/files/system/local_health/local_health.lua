@@ -666,12 +666,16 @@ local gameover_primed = false
 
 local gameover_frame_check = 0
 
+-- How long the others wait for an alive player whose game has closed.
+local DC_GRACE_FRAMES = 60 * 60
+
 function module.on_world_update_host()
     if GameGetFrameNum() % 60 == 15 then
         local any_player_alive = false
         for _, player_data in pairs(ctx.players) do
             local is_alive = player_data.status.is_alive
-            if is_alive then
+            local is_gone = player_data.dc and GameGetFrameNum() - player_data.dc_frame > DC_GRACE_FRAMES
+            if is_alive and not is_gone then
                 any_player_alive = true
                 break
             end

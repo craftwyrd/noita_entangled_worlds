@@ -41,7 +41,7 @@ local function heart_pickup(heart)
         max_hp = max_hp + max_hp_increase[1] * multiplier
         local adjust_cap = max_hp_increase[2]
         if adjust_cap then
-            util.set_ent_health_cap(max_hp)
+            util.set_ent_health_cap(ctx.my_player.entity, max_hp)
         end
     end
 

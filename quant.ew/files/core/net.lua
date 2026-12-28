@@ -6,7 +6,6 @@ local net = {}
 
 net.net_handling = net_handling
 
-local string_split = util.string_split
 
 net._rpc_inner = {
     rpcs = {},
@@ -111,12 +110,17 @@ local function handle_message(msg)
     local msg_decoded
     if string.byte(msg, 1, 1) == 2 then
         local msg_l = string.sub(msg, 2)
-        local res = string_split(msg_l, " ")
+        local key, rest = string.match(msg_l, "^(%S+) ?(.*)$")
+        -- The last value may contain spaces.
+        local value, value2 = string.match(rest or "", "^(%S+) ?(.*)$")
+        if value2 == "" then
+            value2 = nil
+        end
         msg_decoded = {
             kind = "proxy",
-            key = res[1],
-            value = res[2],
-            value2 = res[3],
+            key = key,
+            value = value,
+            value2 = value2,
         }
     elseif string.byte(msg, 1, 1) == 1 then
         local peer_id_b = { string.byte(msg, 2, 2 + 8 - 1) }

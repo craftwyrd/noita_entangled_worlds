@@ -9,8 +9,9 @@ local was_polied = false
 local function undc(ent)
     local sprite = EntityGetFirstComponentIncludingDisabled(ent, "SpriteComponent")
     local name = ComponentGetValue2(sprite, "image_file")
-    local new = string.sub(name, 0, -8) .. ".xml"
-    ComponentSetValue2(sprite, "image_file", new)
+    if string.sub(name, -7) == "_dc.xml" then
+        ComponentSetValue2(sprite, "image_file", string.sub(name, 1, -8) .. ".xml")
+    end
     for _, child in ipairs(EntityGetAllChildren(ent) or {}) do
         if EntityGetName(child) == "notcursor" or EntityGetName(child) == "cursor" then
             sprite = EntityGetFirstComponentIncludingDisabled(child, "SpriteComponent")
@@ -21,10 +22,11 @@ local function undc(ent)
     EntityAddTag(ent, "ew_peer")
 end
 
+rpc.opts_reliable()
 function rpc.send_money_and_ingestion(money, delta, ingestion_size)
     local entity = ctx.rpc_player_data.entity
     local wallet = EntityGetFirstComponentIncludingDisabled(entity, "WalletComponent")
-    if wallet ~= nil and money ~= nil then
+    if money ~= nil then
         if ctx.proxy_opt.share_gold and last_money ~= nil then
             local my_wallet = EntityGetFirstComponentIncludingDisabled(ctx.my_player.entity, "WalletComponent")
             if my_wallet == nil then
@@ -44,7 +46,9 @@ function rpc.send_money_and_ingestion(money, delta, ingestion_size)
                 end
             end
         end
-        ComponentSetValue2(wallet, "money", money)
+        if wallet ~= nil then
+            ComponentSetValue2(wallet, "money", money)
+        end
     end
     local ingestion = EntityGetFirstComponentIncludingDisabled(entity, "IngestionComponent")
     if ingestion ~= nil then
@@ -79,6 +83,9 @@ function rpc.player_update(input_data, pos_data, phys_info, current_slot, team)
     if player_data.dc then
         player_data.dc = false
         undc(player_data.entity)
+        -- ewext forgets players that disconnect.
+        ewext.register_player_entity(peer_id, player_data.entity)
+        ewext.set_player_fps(peer_id, player_data.fps)
         return
     end
 

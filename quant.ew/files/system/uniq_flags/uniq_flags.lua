@@ -2,6 +2,16 @@ local net_handling = dofile_once("mods/quant.ew/files/core/net_handling.lua")
 
 local module = {}
 
+local rpc = net.new_rpc_namespace()
+
+rpc.opts_reliable()
+rpc.opts_everywhere()
+function rpc.add_run_flag(flag)
+    GameAddFlagRun(flag)
+end
+
+util.add_cross_call("ew_add_run_flag_for_everyone", rpc.add_run_flag)
+
 local function request_flag(flag)
     net.send_flags("0" .. flag)
 end

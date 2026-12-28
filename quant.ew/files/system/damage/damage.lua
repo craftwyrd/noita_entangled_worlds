@@ -121,7 +121,10 @@ function module.on_client_spawned(peer_id, playerdata)
         EntityAddComponent2(playerdata.entity, "LuaComponent", {
             _tags = "ew_immortal",
             script_damage_about_to_be_received = "mods/quant.ew/files/resource/cbs/immortal.lua",
+            script_damage_received = "mods/quant.ew/files/system/damage/cbs/restore_copy_health.lua",
         })
+        local damage_model = EntityGetFirstComponentIncludingDisabled(playerdata.entity, "DamageModelComponent")
+        ComponentSetValue2(damage_model, "wait_for_kill_flag_on_death", true)
     end
 end
 

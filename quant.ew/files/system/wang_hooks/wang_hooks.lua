@@ -13,7 +13,7 @@ local files = ModTextFileGetContent("mods/quant.ew/files/system/wang_hooks/files
 if string.sub(files, -1, -1) ~= "\n" then
     files = files .. "\n"
 end
-for line in string.gmatch(files, "(.-)\n") do
+for line in string.gmatch(files, "([^\r\n]+)") do
     -- print("Interned", line)
     table.insert(module.files_with_spawnhooks, line)
 end

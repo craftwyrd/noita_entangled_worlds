@@ -328,6 +328,12 @@ fn netmanager_recv(_lua: LuaState) -> eyre::Result<Option<RawString>> {
             }
             NoitaInbound::ProxyToDes(proxy_to_des) => ExtState::with_global(|state| {
                 let _lock = IN_MODULE_LOCK.lock().unwrap();
+                if let shared::des::ProxyToDes::RemoveEntities(peer) = &proxy_to_des {
+                    // Otherwise entities near where they were would be handed over to them.
+                    state.player_entity_map.remove_by_left(peer);
+                    state.fps_by_player.remove(peer);
+                    state.cam_pos.remove(peer);
+                }
                 if let Some(entity_sync) = &mut state.modules.entity_sync
                     && let Err(e) = entity_sync.handle_proxytodes(proxy_to_des)
                 {

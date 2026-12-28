@@ -129,6 +129,7 @@ function net_handling.proxy.dc(_, peer_id)
         end
     end
     ctx.players[peer_id].dc = true
+    ctx.players[peer_id].dc_frame = GameGetFrameNum()
     EntityRemoveTag(player.entity, "ew_client")
     EntityRemoveTag(player.entity, "ew_peer")
 end

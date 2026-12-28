@@ -28,6 +28,8 @@ function damage_received(damage, message, entity_thats_responsible, is_fatal, pr
     end
     if dtypes == 1 and gid ~= nil and ComponentGetValue2(gid, "value_bool") then
         -- Damage the client
-        CrossCall("ew_ds_client_damaged", EntityGetName(entity_id), damage, message)
+        -- Polymorphed and dead players have a "?" after their peer id.
+        local peer_id = string.gsub(EntityGetName(entity_id), "%?$", "")
+        CrossCall("ew_ds_client_damaged", peer_id, damage, message)
     end
 end
