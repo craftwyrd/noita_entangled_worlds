@@ -300,22 +300,9 @@ impl App {
 
     fn get_netman_init(&self) -> NetManagerInit {
         let my_nickname = self.nickname();
-        let mut cosmetics = self.appearance.cosmetics;
-        if let Some(path) = &self.paths.noita_save {
-            let flags = path.join("save00/persistent/flags");
-            let hat = flags.join("secret_hat").exists();
-            let amulet = flags.join("secret_amulet").exists();
-            let gem = flags.join("secret_amulet_gem").exists();
-            if !hat {
-                cosmetics.0 = false
-            }
-            if !amulet {
-                cosmetics.1 = false
-            }
-            if !gem {
-                cosmetics.2 = false
-            }
-        }
+        let cosmetics = self
+            .appearance
+            .unlocked_cosmetics(self.paths.noita_save.as_deref());
         let noita_port = if self.app_saved_state.random_ports {
             0
         } else {

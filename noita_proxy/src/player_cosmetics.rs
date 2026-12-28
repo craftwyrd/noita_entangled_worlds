@@ -250,6 +250,20 @@ pub fn color_picker(ui: &mut Ui, color: &mut [f64; 4]) {
     }
 }
 
+/// Which of (crown, amulet, gem) are unlocked in the given Noita save.
+/// Without a save nothing counts as unlocked.
+pub fn unlocked_in_save(game_save_path: Option<&Path>) -> (bool, bool, bool) {
+    let Some(path) = game_save_path else {
+        return (false, false, false);
+    };
+    let flags = path.join("save00/persistent/flags");
+    (
+        flags.join("secret_hat").exists(),
+        flags.join("secret_amulet").exists(),
+        flags.join("secret_amulet_gem").exists(),
+    )
+}
+
 pub fn player_select_current_color_slot(
     ui: &mut Ui,
     appearance: &mut PlayerAppearance,
@@ -285,10 +299,7 @@ pub fn player_select_current_color_slot(
                 appearance.player_picker = PlayerPicker::PlayerCapeEdge
             }
             if let Some(path) = game_save_path {
-                let flags = path.join("save00/persistent/flags");
-                let hat = flags.join("secret_hat").exists();
-                let amulet = flags.join("secret_amulet").exists();
-                let gem = flags.join("secret_amulet_gem").exists();
+                let (hat, amulet, gem) = unlocked_in_save(Some(&path));
                 ui.checkbox(&mut appearance.invert_border, tr("invert_border"));
                 if hat {
                     ui.checkbox(&mut appearance.cosmetics.0, tr("Crown"));

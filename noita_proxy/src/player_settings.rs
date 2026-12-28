@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use bitcode::{Decode, Encode};
 use image::RgbaImage;
@@ -8,7 +8,7 @@ use eframe::egui::{Slider, Ui};
 
 use crate::player_cosmetics::{
     PlayerPngDesc, display_player_skin, get_player_skin, player_select_current_color_slot,
-    player_skin_display_color_picker, shift_hue,
+    player_skin_display_color_picker, shift_hue, unlocked_in_save,
 };
 use crate::tr;
 
@@ -23,23 +23,18 @@ pub struct PlayerAppearance {
 }
 
 impl PlayerAppearance {
+    /// Selected cosmetics, limited to the ones unlocked in the local save.
+    pub fn unlocked_cosmetics(&self, game_save_path: Option<&Path>) -> (bool, bool, bool) {
+        let (hat, amulet, gem) = unlocked_in_save(game_save_path);
+        (
+            self.cosmetics.0 && hat,
+            self.cosmetics.1 && amulet,
+            self.cosmetics.2 && gem,
+        )
+    }
+
     pub fn create_png_desc(&self, game_save_path: Option<PathBuf>) -> PlayerPngDesc {
-        let mut cosmetics = self.cosmetics;
-        if let Some(path) = &game_save_path {
-            let flags = path.join("save00/persistent/flags");
-            let hat = flags.join("secret_hat").exists();
-            let amulet = flags.join("secret_amulet").exists();
-            let gem = flags.join("secret_amulet_gem").exists();
-            if !hat {
-                cosmetics.0 = false
-            }
-            if !amulet {
-                cosmetics.1 = false
-            }
-            if !gem {
-                cosmetics.2 = false
-            }
-        }
+        let cosmetics = self.unlocked_cosmetics(game_save_path.as_deref());
         PlayerPngDesc {
             cosmetics: cosmetics.into(),
             colors: self.player_color,
@@ -170,4 +165,33 @@ pub enum PlayerPicker {
     PlayerCape,
     PlayerCapeEdge,
     PlayerForearm,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cosmetics_are_locked_without_a_save() {
+        let appearance = PlayerAppearance::default();
+        assert_eq!(appearance.unlocked_cosmetics(None), (false, false, false));
+    }
+
+    #[test]
+    fn cosmetics_follow_save_flags_and_selection() {
+        let save = std::env::temp_dir().join(format!("ew_cosmetics_test_{}", std::process::id()));
+        let flags = save.join("save00/persistent/flags");
+        std::fs::create_dir_all(&flags).unwrap();
+        std::fs::write(flags.join("secret_hat"), "").unwrap();
+        std::fs::write(flags.join("secret_amulet"), "").unwrap();
+
+        let mut appearance = PlayerAppearance::default();
+        let all_selected = appearance.unlocked_cosmetics(Some(&save));
+        appearance.cosmetics.0 = false;
+        let hat_deselected = appearance.unlocked_cosmetics(Some(&save));
+        std::fs::remove_dir_all(&save).unwrap();
+
+        assert_eq!(all_selected, (true, true, false));
+        assert_eq!(hat_deselected, (false, true, false));
+    }
 }
