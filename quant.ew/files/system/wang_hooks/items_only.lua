@@ -17,5 +17,17 @@ function EntityLoadCameraBound(path, ...)
     end
 end
 
-function LoadPixelScene(...) end
-function LoadBackgroundSprite(...) end
+-- Pixel scenes have to be loaded, as many items are only spawned by markers inside of them
+-- (wands by wand_altar.png, orbs by orbroom.png, shop items by temple/altar.png).
+-- Enemy markers are still deduplicated by wang_hooks, except for the ones in these scenes.
+local skip_scenes = {
+    ["data/biome_impl/boss_limbs_arena.png"] = true,
+    ["data/biome_impl/boss_victoryroom.png"] = true,
+}
+
+local old_LoadPixelScene = LoadPixelScene
+function LoadPixelScene(materials_filename, ...)
+    if not skip_scenes[materials_filename] then
+        return old_LoadPixelScene(materials_filename, ...)
+    end
+end
