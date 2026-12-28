@@ -591,6 +591,10 @@ impl EntityID {
     }
 }
 impl PhysicsBodyID {
+    /// What the game returns for a body that doesn't exist anymore.
+    const INVALID: Self = Self(i32::MAX);
+
+    /// Does nothing if there is no such body.
     pub fn set_transform(
         self,
         x: f64,
@@ -600,9 +604,15 @@ impl PhysicsBodyID {
         vy: f64,
         av: f64,
     ) -> eyre::Result<()> {
+        if self == Self::INVALID {
+            return Ok(());
+        }
         raw::physics_body_id_set_transform(self, x, y, r, vx, vy, av)
     }
     pub fn get_transform(self) -> eyre::Result<Option<PhysData>> {
+        if self == Self::INVALID {
+            return Ok(None);
+        }
         raw::physics_body_id_get_transform(self)
     }
 }
@@ -864,6 +874,7 @@ pub mod raw {
         lua.call(1, 6)
             .wrap_err("Failed to call PhysicsBodyIDGetTransform")?;
         if lua.is_nil_or_none(-1) {
+            lua.pop_last_n(6);
             Ok(None)
         } else {
             match LuaGetValue::get(lua, -1) {

@@ -92,6 +92,8 @@ enum ConnectedMenu {
 #[serde(default)]
 pub struct AppSavedState {
     pub addr: String,
+    /// Port to use when hosting over IP.
+    pub host_port: u16,
     pub nickname: Option<String>,
     pub times_started: u32,
     pub lang_id: Option<LanguageIdentifier>,
@@ -112,6 +114,7 @@ impl Default for AppSavedState {
     fn default() -> Self {
         Self {
             addr: "127.0.0.1:5123".to_string(),
+            host_port: DEFAULT_PORT,
             nickname: None,
             times_started: 0,
             lang_id: None,
@@ -370,7 +373,7 @@ impl App {
     }
 
     fn start_server(&mut self) {
-        let bind_addr = SocketAddr::new("::".parse().unwrap(), DEFAULT_PORT);
+        let bind_addr = SocketAddr::new("::".parse().unwrap(), self.app_saved_state.host_port);
         let peer = match Peer::host(bind_addr, None) {
             Ok(peer) => peer,
             Err(err) => return self.notify_error(err),
@@ -809,10 +812,14 @@ impl App {
         heading_with_underline(ui, tr("connect_ip"));
 
         ui.label(tr("ip_note"));
-        if ui.button(tr("ip_host")).clicked() {
-            self.set_settings();
-            self.start_server();
-        }
+        ui.horizontal(|ui| {
+            if ui.button(tr("ip_host")).clicked() {
+                self.set_settings();
+                self.start_server();
+            }
+            ui.label(tr("ip_host_port"));
+            ui.add(egui::DragValue::new(&mut self.app_saved_state.host_port).range(1..=u16::MAX));
+        });
 
         ui.text_edit_singleline(&mut self.app_saved_state.addr);
         ui.add_enabled_ui(!self.app_saved_state.addr.trim().is_empty(), |ui| {

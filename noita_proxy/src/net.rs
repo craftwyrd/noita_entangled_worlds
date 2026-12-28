@@ -1,5 +1,6 @@
 use audio::AudioManager;
 use bitcode::{Decode, Encode};
+use chunk_map::ChunkMap;
 use des::DesManager;
 use image::DynamicImage::ImageRgba8;
 use image::{ImageBuffer, Rgba, RgbaImage};
@@ -15,7 +16,6 @@ use std::fs::{File, create_dir, remove_dir_all};
 use std::io::Write;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU16, Ordering};
-use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 use std::{
     env,
@@ -44,6 +44,7 @@ use shared::des::ProxyToDes;
 use tangled::Reliability;
 use tracing::{error, info, warn};
 mod audio;
+pub(crate) mod chunk_map;
 mod des;
 pub mod messages;
 mod proxy_opt;
@@ -247,11 +248,11 @@ pub struct NetManager {
     is_cess: AtomicBool,
     duplicate: AtomicBool,
     pub back_out: AtomicBool,
-    pub chunk_map: Mutex<FxHashMap<ChunkCoord, RgbaImage>>,
+    pub(crate) chunk_map: Mutex<ChunkMap>,
     #[allow(clippy::type_complexity)]
     pub players_sprite: Mutex<FxHashMap<OmniPeerId, (Option<WorldPos>, bool, bool, RgbaImage)>>,
     pub reset_map: AtomicBool,
-    colors: Mutex<FxHashMap<u16, u32>>,
+    pub(crate) colors: Mutex<FxHashMap<u16, u32>>,
 }
 
 impl NetManager {
@@ -455,7 +456,7 @@ impl NetManager {
             None
         };
 
-        let (world, rx, recv, sendm, tx) = WorldManager::new(
+        let world = WorldManager::new(
             is_host,
             self.peer.my_id(),
             self.init_settings.save_state.clone(),
@@ -470,6 +471,7 @@ impl NetManager {
             audio: audio_state,
         };
         let mut last_iter = Instant::now();
+        let mut is_map_filled = false;
         let mut last_save = Instant::now();
         // Kicked, but still connected.
         let mut kicked: Vec<OmniPeerId> = Vec::new();
@@ -581,30 +583,19 @@ impl NetManager {
                 to_kick.clear();
             }
             for net_event in self.peer.recv() {
-                self.clone().handle_network_event(
-                    &mut state,
-                    &player_image,
-                    net_event,
-                    &tx,
-                    &sendm,
-                );
+                self.clone()
+                    .handle_network_event(&mut state, &player_image, net_event);
             }
             for net_msg in self.loopback_channel.1.try_iter() {
-                self.clone().handle_net_msg(
-                    &mut state,
-                    &player_image,
-                    self.peer.my_id(),
-                    net_msg,
-                    &tx,
-                    &sendm,
-                );
+                self.clone()
+                    .handle_net_msg(&mut state, &player_image, self.peer.my_id(), net_msg);
             }
             // Handle all available messages from Noita.
             while let Some(ws) = &mut state.ms {
                 let msg = ws.try_read();
                 match msg {
                     Ok(Some(msg)) => {
-                        self.handle_mod_message_2(msg, &mut state, &sendm);
+                        self.handle_mod_message_2(msg, &mut state);
                     }
                     Ok(None) => break,
                     Err(err) => {
@@ -681,26 +672,7 @@ impl NetManager {
                     self.broadcast(&data, Reliability::Reliable);
                 }
             }
-            let mut map = FxHashMap::default();
-            while let Ok((ch, img)) = rx.try_recv() {
-                map.insert(ch, img);
-            }
-            if !self.no_chunkmap.load(Ordering::Relaxed) && !map.is_empty() {
-                let chunk_map = &mut self.chunk_map.lock().unwrap();
-                for (ch, img) in map {
-                    chunk_map.insert(ch, img);
-                }
-            }
-            if self.is_host() {
-                let mut map = FxHashMap::default();
-                while let Ok((ch, c)) = recv.try_recv() {
-                    map.insert(ch, c);
-                }
-                if !self.no_chunkmap_to_players.load(Ordering::Relaxed) && !map.is_empty() {
-                    let data = NetMsg::MapData(map);
-                    self.broadcast(&data, Reliability::Reliable)
-                }
-            }
+            self.update_chunk_map(&mut state.world, &mut is_map_filled);
             if last_save.elapsed() >= SAVE_INTERVAL {
                 last_save = Instant::now();
                 self.save_in_background(&state);
@@ -714,6 +686,37 @@ impl NetManager {
             last_iter = Instant::now();
         }
         Ok(())
+    }
+
+    /// Only the host has the data, others get it in `NetMsg::MapData`.
+    fn update_chunk_map(&self, world: &mut WorldManager, is_filled: &mut bool) {
+        let updates = world.take_map_updates();
+        if !self.is_host() {
+            return;
+        }
+        let stored = |updates: &FxHashSet<ChunkCoord>| -> FxHashMap<ChunkCoord, ChunkData> {
+            updates
+                .iter()
+                .filter_map(|ch| Some((*ch, world.get_stored_chunk(*ch)?.clone())))
+                .collect()
+        };
+        let is_shown = !self.no_chunkmap.load(Ordering::Relaxed);
+        if is_shown && !*is_filled {
+            self.chunk_map.lock().unwrap().extend(world.get_chunks());
+        } else if is_shown && !updates.is_empty() {
+            self.chunk_map.lock().unwrap().extend(stored(&updates));
+        } else if !is_shown && *is_filled {
+            self.reset_chunk_map();
+        }
+        *is_filled = is_shown;
+        if !self.no_chunkmap_to_players.load(Ordering::Relaxed) && !updates.is_empty() {
+            self.broadcast(&NetMsg::MapData(stored(&updates)), Reliability::Reliable)
+        }
+    }
+
+    fn reset_chunk_map(&self) {
+        self.chunk_map.lock().unwrap().clear();
+        self.reset_map.store(true, Ordering::Relaxed);
     }
 
     /// Otherwise the run is only saved on an orderly exit.
@@ -743,8 +746,6 @@ impl NetManager {
         state: &mut NetInnerState,
         player_image: &ImageBuffer<Rgba<u8>, Vec<u8>>,
         net_event: omni::OmniNetworkEvent,
-        tx: &Sender<(ChunkCoord, ChunkData)>,
-        sendm: &Sender<FxHashMap<u16, u32>>,
     ) {
         match net_event {
             omni::OmniNetworkEvent::PeerConnected(id) => {
@@ -829,7 +830,7 @@ impl NetManager {
                 else {
                     return;
                 };
-                self.handle_net_msg(state, player_image, src, net_msg, tx, sendm);
+                self.handle_net_msg(state, player_image, src, net_msg);
             }
         }
     }
@@ -841,8 +842,6 @@ impl NetManager {
         player_image: &ImageBuffer<Rgba<u8>, Vec<u8>>,
         src: OmniPeerId,
         net_msg: NetMsg,
-        tx: &Sender<(ChunkCoord, ChunkData)>,
-        sendm: &Sender<FxHashMap<u16, u32>>,
     ) {
         match net_msg {
             NetMsg::AudioData(data, global, tx, ty, vol) => {
@@ -875,13 +874,13 @@ impl NetManager {
                 });
             }
             NetMsg::MapData(chunks) => {
-                for (ch, c) in chunks {
-                    let _ = tx.send((ch, c));
+                if !self.no_chunkmap.load(Ordering::Relaxed) {
+                    self.chunk_map.lock().unwrap().extend(chunks);
                 }
             }
             NetMsg::MatData(colors) => {
                 info!("receiving mat data from {src}");
-                let _ = sendm.send(colors);
+                *self.colors.lock().unwrap() = colors;
             }
             NetMsg::RequestMods => {
                 if let Some(n) = &self.init_settings.paths.noita_save {
@@ -909,7 +908,7 @@ impl NetManager {
                 state.des.reset();
                 state.flags.clear();
                 if !init {
-                    self.reset_map.store(true, Ordering::Relaxed);
+                    self.reset_chunk_map();
                 }
             }
             NetMsg::ModRaw { data } => {
@@ -1272,18 +1271,13 @@ impl NetManager {
         info!("Settings sent")
     }
 
-    fn handle_mod_message_2(
-        &self,
-        msg: NoitaOutbound,
-        state: &mut NetInnerState,
-        sendm: &Sender<FxHashMap<u16, u32>>,
-    ) {
+    fn handle_mod_message_2(&self, msg: NoitaOutbound, state: &mut NetInnerState) {
         match msg {
             NoitaOutbound::Raw(raw_msg) => {
                 match raw_msg[0] & 0b11 {
                     // Message to proxy
                     1 => {
-                        self.handle_message_to_proxy(&raw_msg[1..], state, sendm);
+                        self.handle_message_to_proxy(&raw_msg[1..], state);
                     }
                     // Broadcast
                     2 => {
@@ -1384,12 +1378,7 @@ impl NetManager {
         self.peer.is_host()
     }
 
-    pub(crate) fn handle_message_to_proxy(
-        &self,
-        msg: &[u8],
-        state: &mut NetInnerState,
-        sendm: &Sender<FxHashMap<u16, u32>>,
-    ) {
+    pub(crate) fn handle_message_to_proxy(&self, msg: &[u8], state: &mut NetInnerState) {
         let msg = String::from_utf8_lossy(msg);
         let mut msg = msg.split_ascii_whitespace();
         let key = msg.next();
@@ -1440,7 +1429,7 @@ impl NetManager {
                 state.world.reset();
                 state.des.reset();
                 state.flags.clear();
-                self.reset_map.store(true, Ordering::Relaxed);
+                self.reset_chunk_map();
             }
             Some("material_list") => {
                 state.world.materials.clear();
@@ -1476,8 +1465,7 @@ impl NetManager {
                 }
                 if self.is_host() {
                     *self.colors.lock().unwrap() = colors.clone();
-                    self.broadcast(&NetMsg::MatData(colors.clone()), Reliability::Reliable);
-                    let _ = sendm.send(colors);
+                    self.broadcast(&NetMsg::MatData(colors), Reliability::Reliable);
                 }
                 let c = msg.count();
                 if c != 0 {
@@ -1626,7 +1614,7 @@ impl NetManager {
             state.world.reset();
             state.des.reset();
             state.flags.clear();
-            self.reset_map.store(true, Ordering::Relaxed);
+            self.reset_chunk_map();
             self.dirty.store(false, Ordering::Relaxed);
         }
         self.resend_game_settings();

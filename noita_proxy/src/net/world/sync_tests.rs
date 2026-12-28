@@ -26,7 +26,7 @@ struct Player {
 }
 impl Player {
     fn new(id: u64, save: SaveState) -> Self {
-        let (w, ..) = WorldManager::new(id == 0, OmniPeerId(id), save);
+        let w = WorldManager::new(id == 0, OmniPeerId(id), save);
         Player {
             w,
             game: BTreeMap::new(),

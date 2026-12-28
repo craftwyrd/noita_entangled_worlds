@@ -621,6 +621,45 @@ function player_fns.replace_player_entity(new_entity, player_data)
     ewext.register_player_entity(player_data.peer_id, player_data.entity)
 end
 
+-- Players that are carried as an item (heart statue, potion mimic) are children of the carrier and
+-- get killed together with it. For the carried player that's their actual player entity, so put
+-- them back into the world before the carrier's entity is killed or replaced.
+function player_fns.drop_carried_players(carrier_data)
+    local carrier = carrier_data.entity
+    if carrier == nil or not EntityGetIsAlive(carrier) then
+        return
+    end
+    local x, y = EntityGetTransform(carrier)
+    for _, child in ipairs(EntityGetAllChildren(carrier) or {}) do
+        if EntityGetName(child) == "inventory_quick" then
+            for _, item in ipairs(EntityGetAllChildren(child) or {}) do
+                local carried = player_fns.get_player_data_by_local_entity_id(item)
+                if carried ~= nil and carried.entity == item then
+                    EntityRemoveFromParent(item)
+                    EntitySetTransform(item, x, y)
+                    EntitySetComponentsWithTagEnabled(item, "enabled_in_hand", false)
+                    EntitySetComponentsWithTagEnabled(item, "enabled_in_inventory", false)
+                    EntitySetComponentsWithTagEnabled(item, "enabled_in_world", true)
+                    EntityApplyTransform(item, x, y)
+                    if item == ctx.my_player.entity then
+                        -- We weren't thrown, so this must not count as being revived.
+                        GameRemoveFlagRun("ew_flag_heart_picked_up")
+                    end
+                end
+            end
+        end
+    end
+    -- Otherwise they'd be picked up again when the carrier's inventory is restored from it.
+    local inventory = carrier_data.latest_inventory
+    if inventory ~= nil then
+        for i = #inventory, 1, -1 do
+            if inventory[i].peer_id ~= nil then
+                table.remove(inventory, i)
+            end
+        end
+    end
+end
+
 function player_fns.respawn_if_necessary()
     for _, entity in ipairs(EntityGetWithTag("ew_client")) do
         if ctx.player_data_by_local_entity[entity] == nil then

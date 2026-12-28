@@ -59,6 +59,7 @@ apply_default_settings = Resets settings to default
 ip_note = Note: steam networking is more reliable. Use it, if possible.
 ip_connect = Connect to IP
 ip_host = Create a server
+ip_host_port = Port:
 
 error_occured = An error occured:
 error_missing_version_field = Lobby does not have a version field. The lobby was created by an old proxy version.
@@ -262,5 +263,5 @@ allow_friends = Allow friends
 nickname = nickname
 no_more_players = don't let more players join
 no_chunkmap_to_players = don't send chunk map to players
-no_chunkmap = don't save chunk map, chunkmap is disabled by default do to current implementation ram/vram leaking on long runs
+no_chunkmap = don't show chunk map (checked by default to save memory)
 invert_border = Invert border

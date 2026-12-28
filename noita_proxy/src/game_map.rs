@@ -13,11 +13,30 @@ use eframe::epaint::TextureHandle;
 use shared::WorldPos;
 
 use crate::NetManStopOnDrop;
+use crate::net::chunk_map::create_image;
 use crate::net::omni::OmniPeerId;
-use crate::net::world::world_model::ChunkCoord;
+use crate::net::world::world_model::{CHUNK_SIZE, ChunkCoord};
+
+/// Drawing a chunk takes a bit, the rest is left for the next frames.
+const MAX_DRAWN_PER_FRAME: usize = 64;
+
+struct ChunkTexture {
+    texture: TextureHandle,
+    /// See `create_image`.
+    step: usize,
+}
+
+/// How many pixels of a chunk can be skipped when it takes `size` pixels on the screen.
+fn step_for_size(size: f32) -> usize {
+    let mut step = 1;
+    while step < CHUNK_SIZE / 2 && (CHUNK_SIZE / (step * 2)) as f32 >= size {
+        step *= 2;
+    }
+    step
+}
 
 pub struct ImageMap {
-    textures: FxHashMap<ChunkCoord, TextureHandle>,
+    textures: FxHashMap<ChunkCoord, ChunkTexture>,
     zoom: f32,
     offset: Vec2,
     players: FxHashMap<OmniPeerId, (Option<WorldPos>, bool, bool, TextureHandle)>,
@@ -39,24 +58,40 @@ impl Default for ImageMap {
     }
 }
 impl ImageMap {
-    pub fn update_textures(
-        &mut self,
-        ui: &mut Ui,
-        map: &FxHashMap<ChunkCoord, RgbaImage>,
-        ctx: &Context,
-    ) {
-        for (coord, img) in map {
-            let name = format!("{}x{}", coord.0, coord.1);
-            if self.textures.contains_key(coord) {
-                ctx.forget_image(&name)
-            }
+    /// Keeps textures only for the chunks inside of `rect`, so that memory use depends on the size of
+    /// the window and not on how much of the world is explored.
+    fn update_textures(&mut self, netman: &NetManStopOnDrop, ctx: &Context, rect: Rect) {
+        let tile_size = self.zoom * CHUNK_SIZE as f32;
+        let min = (rect.min - self.offset) / tile_size;
+        let max = (rect.max - self.offset) / tile_size;
+        let is_visible = |coord: ChunkCoord| {
+            let (x, y) = (coord.0 as f32, coord.1 as f32);
+            x + 1.0 >= min.x && x <= max.x && y + 1.0 >= min.y && y <= max.y
+        };
+        self.textures.retain(|coord, _| is_visible(*coord));
+
+        let colors = netman.colors.lock().unwrap().clone();
+        if colors.is_empty() {
+            return;
+        }
+        let step = step_for_size(tile_size * ctx.pixels_per_point());
+        let chunks = netman.chunk_map.lock().unwrap().take_to_draw(
+            MAX_DRAWN_PER_FRAME,
+            is_visible,
+            |coord| self.textures.get(&coord).is_some_and(|t| t.step == step),
+        );
+        if chunks.len() == MAX_DRAWN_PER_FRAME {
+            ctx.request_repaint();
+        }
+        for (coord, chunk) in chunks {
+            let img = create_image(&chunk, &colors, step);
             let size = [img.width() as usize, img.height() as usize];
-            let color_image =
-                ColorImage::from_rgba_unmultiplied(size, img.as_flat_samples().as_slice());
-            let tex = ui
-                .ctx()
-                .load_texture(name, color_image, TextureOptions::NEAREST);
-            self.textures.insert(*coord, tex);
+            let texture = ctx.load_texture(
+                format!("{}x{}", coord.0, coord.1),
+                ColorImage::from_rgba_unmultiplied(size, img.as_flat_samples().as_slice()),
+                TextureOptions::NEAREST,
+            );
+            self.textures.insert(coord, ChunkTexture { texture, step });
         }
     }
 
@@ -92,13 +127,6 @@ impl ImageMap {
         if netman.reset_map.load(Ordering::Relaxed) {
             netman.reset_map.store(false, Ordering::Relaxed);
             self.textures.clear();
-        }
-        {
-            let map = &mut netman.chunk_map.lock().unwrap();
-            if !map.is_empty() {
-                self.update_textures(ui, map, ctx);
-            }
-            map.clear();
         }
         if self.notplayer.is_none() {
             self.notplayer = include_image!("../assets/notplayer.png")
@@ -189,13 +217,14 @@ impl ImageMap {
                     (pos.y - 12) as f32 * tile_size / 128.0,
                 )
         }
+        self.update_textures(netman, ctx, ui.clip_rect());
         let painter = ui.painter();
-        for (coord, tex) in &self.textures {
+        for (coord, ChunkTexture { texture, .. }) in &self.textures {
             let pos =
                 self.offset + Vec2::new(coord.0 as f32 * tile_size, coord.1 as f32 * tile_size);
             let rect = Rect::from_min_size(pos.to_pos2(), Vec2::splat(tile_size));
             painter.image(
-                tex.id(),
+                texture.id(),
                 rect,
                 Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
                 Color32::WHITE,
@@ -240,5 +269,20 @@ impl ImageMap {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::step_for_size;
+
+    #[test]
+    fn step_keeps_at_least_one_pixel_per_screen_pixel() {
+        assert_eq!(step_for_size(500.0), 1);
+        assert_eq!(step_for_size(128.0), 1);
+        assert_eq!(step_for_size(65.0), 1);
+        assert_eq!(step_for_size(64.0), 2);
+        assert_eq!(step_for_size(10.0), 8);
+        assert_eq!(step_for_size(0.01), 64);
     }
 }

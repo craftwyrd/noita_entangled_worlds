@@ -54,6 +54,67 @@ local function add_lukki(entity, child)
     end
 end
 
+-- homunculus_init.lua picks one of these at random, so a copy has to be told which one it is.
+local HOMUNCULUS_KINDS = {
+    { file = "data/entities/projectiles/deck/bullet_slow.xml", frames = 100, distance = 120, sprite = "homunculus_dark" },
+    { file = "data/entities/projectiles/deck/bullet.xml", frames = 50, distance = 180, sprite = "homunculus" },
+    { file = "data/entities/projectiles/grenade_scavenger.xml", frames = 50, distance = 200, sprite = "homunculus_fire" },
+    { file = "data/entities/projectiles/deck/laser.xml", frames = 120, distance = 240, sprite = "homunculus_laser" },
+    { file = "data/entities/projectiles/deck/spitter.xml", frames = 20, distance = 150, sprite = "homunculus_heal" },
+}
+
+-- Returns nil if it isn't any of the known ones.
+local function get_homunculus_kind(entity)
+    local ai = EntityGetFirstComponentIncludingDisabled(entity, "AnimalAIComponent")
+    if ai == nil then
+        return nil
+    end
+    local file = ComponentGetValue2(ai, "attack_ranged_entity_file")
+    for i, kind in ipairs(HOMUNCULUS_KINDS) do
+        if kind.file == file then
+            return i
+        end
+    end
+end
+
+local function set_homunculus_kind(entity, index)
+    local kind = HOMUNCULUS_KINDS[index]
+    local ai = EntityGetFirstComponentIncludingDisabled(entity, "AnimalAIComponent")
+    if kind == nil or ai == nil then
+        return
+    end
+    ComponentSetValue2(ai, "attack_ranged_entity_file", kind.file)
+    ComponentSetValue2(ai, "attack_ranged_frames_between", kind.frames)
+    ComponentSetValue2(ai, "attack_ranged_max_distance", kind.distance)
+    local sprite = EntityGetFirstComponentIncludingDisabled(entity, "SpriteComponent")
+    if sprite ~= nil then
+        ComponentSetValue2(sprite, "image_file", "data/enemies_gfx/" .. kind.sprite .. ".xml")
+        EntityRefreshSprite(entity, sprite)
+    end
+end
+
+-- A copy exists for as long as its owner says so. If the game removes it on its own, the next message
+-- spawns it again, over and over.
+local function spawn_homunculus_copy(x, y)
+    local ent = EntityLoad("data/entities/misc/homunculus.xml", x, y)
+    util.make_ephemerial(ent)
+    -- Kills those that are far from the camera.
+    for _, com in ipairs(EntityGetComponentIncludingDisabled(ent, "CameraBoundComponent") or {}) do
+        EntityRemoveComponent(ent, com)
+    end
+    -- Teleports to the local player instead of the owner.
+    for _, com in ipairs(EntityGetComponentIncludingDisabled(ent, "LuaComponent") or {}) do
+        if ComponentGetValue2(com, "script_source_file") == "data/scripts/animals/homunculus_teleport.lua" then
+            EntityRemoveComponent(ent, com)
+        end
+    end
+    local damage_model = EntityGetFirstComponentIncludingDisabled(ent, "DamageModelComponent")
+    if damage_model ~= nil then
+        ComponentSetValue2(damage_model, "wait_for_kill_flag_on_death", true)
+    end
+    return ent
+end
+
 local function get_entities(entity)
     local homunculy = {}
     local ghost = {}
@@ -71,7 +132,8 @@ local function get_entities(entity)
     end
     return homunculy, get_lukki(entity), ghost
 end
-rpc.opts_reliable()
+
+-- Sent all the time while there is anything to sync, so a lost message is replaced by the next one.
 function rpc.send_positions(ho, lu, gh, f)
     local h, l, g = get_entities(ctx.rpc_player_data.entity)
     if #ho ~= 0 or #h ~= 0 then
@@ -80,11 +142,13 @@ function rpc.send_positions(ho, lu, gh, f)
                 EntityKill(child)
             else
                 EntitySetTransform(child, ho[i][1], ho[i][2])
+                if ho[i][3] ~= nil and ho[i][3] ~= get_homunculus_kind(child) then
+                    set_homunculus_kind(child, ho[i][3])
+                end
             end
         end
         for i = 1, #ho - #h do
-            local n = EntityLoad("data/entities/misc/homunculus.xml", ho[#h + i][1], ho[#h + i][2])
-            util.make_ephemerial(n)
+            local n = spawn_homunculus_copy(ho[#h + i][1], ho[#h + i][2])
             EntityAddChild(ctx.rpc_player_data.entity, n)
         end
     end
@@ -137,12 +201,18 @@ function rpc.send_positions(ho, lu, gh, f)
 end
 local had_any = false
 
+local SEND_INTERVAL = 2
+local SEND_INTERVAL_NONE_LEFT = 60
+
 function homunculus.on_world_update()
+    if GameGetFrameNum() % SEND_INTERVAL ~= 0 then
+        return
+    end
     local h, l, g = get_entities(ctx.my_player.entity)
     local ho, lu, gh = {}, {}, {}
     for _, child in ipairs(h) do
         local x, y = EntityGetTransform(child)
-        table.insert(ho, { x, y })
+        table.insert(ho, { x, y, get_homunculus_kind(child) })
     end
     for _, child in ipairs(l) do
         local x, y = EntityGetTransform(child)
@@ -157,10 +227,10 @@ function homunculus.on_world_update()
         end
     end
     local any = #ho ~= 0 or #lu ~= 0 or #gh ~= 0
-    -- One more after the last of them is gone, so that others remove theirs too.
-    if any or had_any then
+    had_any = had_any or any
+    -- Keep sending now and then after the last of them is gone, so that others remove theirs too.
+    if any or (had_any and GameGetFrameNum() % SEND_INTERVAL_NONE_LEFT == 0) then
         rpc.send_positions(ho, lu, gh, GameGetFrameNum())
     end
-    had_any = any
 end
 return homunculus

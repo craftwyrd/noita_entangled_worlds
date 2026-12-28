@@ -225,16 +225,17 @@ function module.on_late_init()
     end
 end
 
--- With items_only set, everything except items is skipped by the spawn fn.
-local function run_spawn_fn(file, fn, x, y, w, h, is_open_path, items_only)
+-- prelude_script is loaded before the spawn fn, in the same Lua context:
+-- items_only.lua skips everything except items, synced_pixel_scenes.lua loads pixel scenes for everyone.
+local function run_spawn_fn(file, fn, x, y, w, h, is_open_path, prelude_script)
     local is_open_str = "false"
     if is_open_path then
         is_open_str = "true"
     end
 
     local prelude = ""
-    if items_only then
-        prelude = "dofile_once('mods/quant.ew/files/system/wang_hooks/items_only.lua')\n"
+    if prelude_script ~= nil then
+        prelude = "dofile_once('mods/quant.ew/files/system/wang_hooks/" .. prelude_script .. "')\n"
     end
 
     util.run_in_new_context(
@@ -259,6 +260,13 @@ local function run_spawn_fn(file, fn, x, y, w, h, is_open_path, items_only)
     )
 end
 
+-- Only one player runs a spawn fn, so the terrain it adds would be missing for others until world sync
+-- brings it, and lost if they are the ones with authority over that chunk.
+local scene_sync_fns = {
+    -- Bricks that hold the second row of spells.
+    spawn_all_shopitems = true,
+}
+
 -- Runs a wang spawn fn if it wasn't called for these coordinates yet.
 local function run_spawn_fn_if_uniq(file, fn, x, y, w, h, is_open_path)
     -- Check if we have been called already.
@@ -266,9 +274,9 @@ local function run_spawn_fn_if_uniq(file, fn, x, y, w, h, is_open_path)
     async(function()
         local flag = "wspwn_" .. fn .. "_" .. x .. "_" .. y
         if uniq_flags.request_flag(flag) then
-            run_spawn_fn(file, fn, x, y, w, h, is_open_path, false)
+            run_spawn_fn(file, fn, x, y, w, h, is_open_path, scene_sync_fns[fn] and "synced_pixel_scenes.lua")
         elseif ctx.proxy_opt.duplicate_items_only then
-            run_spawn_fn(file, fn, x, y, w, h, is_open_path, true)
+            run_spawn_fn(file, fn, x, y, w, h, is_open_path, "items_only.lua")
         end
     end)
 end

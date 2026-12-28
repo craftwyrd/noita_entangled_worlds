@@ -1123,14 +1123,15 @@ impl LocalDiffModel {
                     };
                     let (x, y) =
                         noita_api::raw::game_pos_to_physics_pos(p.x.into(), Some(p.y.into()))?;
-                    physics_body_id.set_transform(
+                    // The body may be destroyed already.
+                    let _ = physics_body_id.set_transform(
                         x,
                         y,
                         p.angle.into(),
                         p.vx.into(),
                         p.vy.into(),
                         p.av.into(),
-                    )?;
+                    );
                 }
             }
             Ok(())
@@ -1676,7 +1677,9 @@ fn collect_phys_info(entity: EntityID) -> eyre::Result<Vec<Option<PhysBodyInfo>>
         phys_bodies
             .into_iter()
             .map(|body| -> eyre::Result<Option<PhysBodyInfo>> {
-                Ok(body.get_transform()?.and_then(|data| {
+                // Fails for a body that is already destroyed. That's no reason to
+                // give up on the whole entity, which would then be untracked.
+                Ok(body.get_transform().ok().flatten().and_then(|data| {
                     let PhysData {
                         x,
                         y,
@@ -2017,14 +2020,15 @@ impl RemoteDiffModel {
                     continue;
                 };
                 let (x, y) = noita_api::raw::game_pos_to_physics_pos(p.x.into(), Some(p.y.into()))?;
-                physics_body_id.set_transform(
+                // The body may be destroyed already.
+                let _ = physics_body_id.set_transform(
                     x,
                     y,
                     p.angle.into(),
                     (p.vx * m).into(),
                     (p.vy * m).into(),
                     (p.av * m).into(),
-                )?;
+                );
             }
         }
 

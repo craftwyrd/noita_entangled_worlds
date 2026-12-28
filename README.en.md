@@ -107,7 +107,7 @@ You can use Steam networking without the Steam version of the game (for example,
 
 ### Via IP
 
-The host creates a server in the IP section of the proxy, and the other players connect using the host's IP and port.
+The host creates a server in the IP section of the proxy, and the other players connect using the host's IP and port. The default port is 5123 (UDP), it can be changed next to "Create a server".
 
 ### Via the command line
 

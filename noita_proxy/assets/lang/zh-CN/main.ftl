@@ -59,6 +59,7 @@ apply_default_settings = 将设置重置为默认值
 ip_note = 注意：Steam 联机更可靠。如果可以，请使用 Steam 联机。
 ip_connect = 连接至 IP
 ip_host = 创建服务器
+ip_host_port = 端口：
 
 error_occured = 发生错误：
 error_missing_version_field = 大厅没有版本字段。该大厅是由旧版 noita_proxy 创建的。
@@ -262,5 +263,5 @@ allow_friends = 允许 Steam 好友加入(公开大厅时无需勾选)
 nickname = 昵称
 no_more_players = 禁止新玩家加入
 no_chunkmap_to_players = 不向其他玩家发送区块地图
-no_chunkmap = 不保存区块地图(默认勾选：当前实现在长时间游戏时会不断占用更多内存和显存)
+no_chunkmap = 不显示区块地图（默认勾选，可节省内存）
 invert_border = 反转边框颜色

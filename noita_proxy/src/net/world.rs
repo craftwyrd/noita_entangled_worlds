@@ -1,5 +1,4 @@
 use bitcode::{Decode, Encode};
-use image::RgbaImage;
 use rand::{Rng, rng};
 use rayon::iter::IntoParallelIterator;
 use rayon::iter::ParallelIterator;
@@ -8,11 +7,8 @@ use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::f32::consts::TAU;
-use std::sync::mpsc;
-use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, OnceLock};
-use std::time::Duration;
-use std::{cmp, env, mem, thread};
+use std::{cmp, env, mem};
 use tracing::{debug, info, warn};
 use wide::f32x8;
 use world_model::{
@@ -226,7 +222,7 @@ pub(crate) struct WorldManager {
     explosion_pointer: FxHashMap<ChunkCoord, Vec<usize>>,
     explosion_data: Vec<(usize, usize, ExTarget, u64)>,
     explosion_heap: Vec<ExplosionData>,
-    tx: Sender<(ChunkCoord, ChunkData)>,
+    map_updates: FxHashSet<ChunkCoord>,
 }
 
 #[derive(Copy, Clone, PartialEq)]
@@ -280,122 +276,43 @@ impl RayChunkCache {
 }
 
 impl WorldManager {
-    #[allow(clippy::type_complexity)]
-    pub(crate) fn new(
-        is_host: bool,
-        my_peer_id: OmniPeerId,
-        save_state: SaveState,
-    ) -> (
-        Self,
-        Receiver<(ChunkCoord, RgbaImage)>,
-        Receiver<(ChunkCoord, ChunkData)>,
-        Sender<FxHashMap<u16, u32>>,
-        Sender<(ChunkCoord, ChunkData)>,
-    ) {
-        let (send, rx) = mpsc::channel::<(ChunkCoord, RgbaImage)>();
-        let (sendm, rxm) = mpsc::channel::<FxHashMap<u16, u32>>();
-        let (tx, recv) = mpsc::channel::<(ChunkCoord, ChunkData)>();
-        let (tsx, recv2) = mpsc::channel::<(ChunkCoord, ChunkData)>();
-        thread::spawn(move || {
-            let mut mats = Default::default();
-            let mut chunks = Vec::new();
-            loop {
-                // Ends together with the WorldManager.
-                let first = match recv.recv_timeout(Duration::from_millis(16)) {
-                    Ok(chunk) => Some(chunk),
-                    Err(RecvTimeoutError::Timeout) => None,
-                    Err(RecvTimeoutError::Disconnected) => return,
-                };
-                while let Ok(mat) = rxm.try_recv() {
-                    mats = mat;
-                }
-                for (c, data) in first.into_iter().chain(recv.try_iter()) {
-                    if is_host {
-                        let _ = tsx.send((c, data.clone()));
-                    }
-                    chunks.push((c, data));
-                }
-                if !mats.is_empty() {
-                    for (c, data) in chunks.drain(..) {
-                        let _ = send.send((c, create_image(data, &mats)));
-                    }
-                }
-            }
-        });
-        let chunk_storage: FxHashMap<ChunkCoord, ChunkData> = save_state.load().unwrap_or_default();
-        for (ch, c) in chunk_storage.iter() {
-            let _ = tx.send((*ch, c.clone()));
+    pub(crate) fn new(is_host: bool, my_peer_id: OmniPeerId, save_state: SaveState) -> Self {
+        WorldManager {
+            nice_terraforming: true,
+            is_host,
+            my_pos: (i32::MIN / 2, i32::MIN / 2),
+            cam_pos: (i32::MIN / 2, i32::MIN / 2),
+            is_notplayer: false,
+            my_peer_id,
+            inbound_model: Default::default(),
+            outbound_model: Default::default(),
+            authority_map: Default::default(),
+            pending_handover: Default::default(),
+            orphaned: Default::default(),
+            chunk_storage: save_state.load().unwrap_or_default(),
+            save_state,
+            chunk_state: Default::default(),
+            emitted_messages: Default::default(),
+            current_update: 0,
+            chunk_last_update: Default::default(),
+            last_request_priority: Default::default(),
+            world_num: 0,
+            materials: Default::default(),
+            is_storage_recent: Default::default(),
+            explosion_pointer: Default::default(),
+            explosion_data: Default::default(),
+            explosion_heap: Default::default(),
+            map_updates: Default::default(),
         }
-        let (fx, _) = mpsc::channel::<(ChunkCoord, ChunkData)>();
-        if is_host {
-            (
-                WorldManager {
-                    nice_terraforming: true,
-                    is_host,
-                    my_pos: (i32::MIN / 2, i32::MIN / 2),
-                    cam_pos: (i32::MIN / 2, i32::MIN / 2),
-                    is_notplayer: false,
-                    my_peer_id,
-                    save_state,
-                    inbound_model: Default::default(),
-                    outbound_model: Default::default(),
-                    authority_map: Default::default(),
-                    pending_handover: Default::default(),
-                    orphaned: Default::default(),
-                    chunk_storage,
-                    chunk_state: Default::default(),
-                    emitted_messages: Default::default(),
-                    current_update: 0,
-                    chunk_last_update: Default::default(),
-                    last_request_priority: Default::default(),
-                    world_num: 0,
-                    materials: Default::default(),
-                    is_storage_recent: Default::default(),
-                    explosion_pointer: Default::default(),
-                    explosion_data: Default::default(),
-                    explosion_heap: Default::default(),
-                    tx,
-                },
-                rx,
-                recv2,
-                sendm,
-                fx,
-            )
-        } else {
-            (
-                WorldManager {
-                    nice_terraforming: true,
-                    is_host,
-                    my_pos: (i32::MIN / 2, i32::MIN / 2),
-                    cam_pos: (i32::MIN / 2, i32::MIN / 2),
-                    is_notplayer: false,
-                    my_peer_id,
-                    save_state,
-                    inbound_model: Default::default(),
-                    outbound_model: Default::default(),
-                    authority_map: Default::default(),
-                    pending_handover: Default::default(),
-                    orphaned: Default::default(),
-                    chunk_storage,
-                    chunk_state: Default::default(),
-                    emitted_messages: Default::default(),
-                    current_update: 0,
-                    chunk_last_update: Default::default(),
-                    last_request_priority: Default::default(),
-                    world_num: 0,
-                    materials: Default::default(),
-                    is_storage_recent: Default::default(),
-                    explosion_pointer: Default::default(),
-                    explosion_data: Default::default(),
-                    explosion_heap: Default::default(),
-                    tx: fx,
-                },
-                rx,
-                recv2,
-                sendm,
-                tx,
-            )
-        }
+    }
+
+    /// Chunks whose storage was updated since the last call, for the chunk map.
+    pub(crate) fn take_map_updates(&mut self) -> FxHashSet<ChunkCoord> {
+        mem::take(&mut self.map_updates)
+    }
+
+    pub(crate) fn get_stored_chunk(&self, chunk: ChunkCoord) -> Option<&ChunkData> {
+        self.chunk_storage.get(&chunk)
     }
 
     pub(crate) fn get_chunks(&self) -> FxHashMap<ChunkCoord, ChunkData> {
@@ -1029,7 +946,7 @@ impl WorldManager {
                     return;
                 }
                 if let Some(chunk_data) = chunk_data {
-                    let _ = self.tx.send((chunk, chunk_data.clone()));
+                    self.map_updates.insert(chunk);
                     self.chunk_storage.insert(chunk, chunk_data);
                     if let Some(p) = priority {
                         self.cut_through_world_explosion_chunk(chunk);
@@ -1061,7 +978,7 @@ impl WorldManager {
                     if self.finish_handover(chunk, source)
                         && let Some(chunk_data) = chunk_data
                     {
-                        let _ = self.tx.send((chunk, chunk_data.clone()));
+                        self.map_updates.insert(chunk);
                         self.chunk_storage.insert(chunk, chunk_data);
                     } else {
                         debug!(
@@ -1074,7 +991,7 @@ impl WorldManager {
                 if let Some(chunk_data) = chunk_data {
                     self.pending_handover.remove(&chunk);
                     self.orphaned.remove(&chunk);
-                    let _ = self.tx.send((chunk, chunk_data.clone()));
+                    self.map_updates.insert(chunk);
                     self.chunk_storage.insert(chunk, chunk_data);
                     self.emit_msg(
                         Destination::Broadcast,
@@ -1370,7 +1287,7 @@ impl WorldManager {
                 // Only the first copy counts, and only until someone is granted
                 // authority again.
                 if world_num == self.world_num && self.orphaned.remove(&chunk) {
-                    let _ = self.tx.send((chunk, chunk_data.clone()));
+                    self.map_updates.insert(chunk);
                     self.chunk_storage.insert(chunk, chunk_data);
                 }
             }
@@ -2574,28 +2491,6 @@ impl WorldManager {
         }
     }
 }
-fn create_image(chunk: ChunkData, materials: &FxHashMap<u16, u32>) -> RgbaImage {
-    let mut working_chunk = Chunk::default();
-    chunk.apply_to_chunk(&mut working_chunk);
-    let w = 128;
-    let mut image = RgbaImage::new(w as u32, w as u32);
-    for (i, px) in image.pixels_mut().enumerate() {
-        let x = i % w as usize;
-        let y = i / w as usize;
-        let p = y * CHUNK_SIZE + x;
-        let m = working_chunk.pixel(p);
-        if m.flags != PixelFlags::Unknown
-            && let Some(c) = materials.get(&m.material)
-        {
-            let a = (c >> 24) & 0xFFu32;
-            let r = (c >> 16) & 0xFFu32;
-            let g = (c >> 8) & 0xFFu32;
-            let b = c & 0xFF;
-            *px = image::Rgba([r as u8, g as u8, b as u8, a as u8])
-        }
-    }
-    image
-}
 #[allow(clippy::too_many_arguments)]
 fn should_process_chunk(
     chunk_x: i32,
@@ -2722,7 +2617,7 @@ fn get_ray(r: u64) -> u64 {
 #[test]
 #[serial]
 fn test_explosion_img() {
-    let (mut world, _, _, _, _) = WorldManager::new(
+    let mut world = WorldManager::new(
         true,
         OmniPeerId(0),
         SaveState::new("/tmp/ew_tmp_save".parse().unwrap()),
@@ -2824,7 +2719,7 @@ fn test_explosion_img() {
 #[test]
 #[serial]
 fn test_explosion_img_big() {
-    let (mut world, _, _, _, _) = WorldManager::new(
+    let mut world = WorldManager::new(
         true,
         OmniPeerId(0),
         SaveState::new("/tmp/ew_tmp_save".parse().unwrap()),
@@ -2893,7 +2788,7 @@ fn test_explosion_img_big() {
 #[test]
 #[serial]
 fn test_explosion_img_big_br() {
-    let (mut world, _, _, _, _) = WorldManager::new(
+    let mut world = WorldManager::new(
         true,
         OmniPeerId(0),
         SaveState::new("/tmp/ew_tmp_save".parse().unwrap()),
@@ -2969,7 +2864,7 @@ fn test_explosion_img_big_br() {
 #[test]
 #[serial]
 fn test_explosion_img_big_empty() {
-    let (mut world, _, _, _, _) = WorldManager::new(
+    let mut world = WorldManager::new(
         true,
         OmniPeerId(0),
         SaveState::new("/tmp/ew_tmp_save".parse().unwrap()),
@@ -3028,7 +2923,7 @@ fn test_explosion_img_big_empty() {
 #[test]
 #[serial]
 fn test_explosion_large() {
-    let (mut world, _, _, _, _) = WorldManager::new(
+    let mut world = WorldManager::new(
         true,
         OmniPeerId(0),
         SaveState::new("/tmp/ew_tmp_save".parse().unwrap()),
@@ -3073,7 +2968,7 @@ fn test_explosion_large() {
 #[test]
 #[serial]
 fn test_cut_img() {
-    let (mut world, _, _, _, _) = WorldManager::new(
+    let mut world = WorldManager::new(
         true,
         OmniPeerId(0),
         SaveState::new("/tmp/ew_tmp_save".parse().unwrap()),
@@ -3116,7 +3011,7 @@ fn test_cut_img() {
 #[test]
 #[serial]
 fn test_line_img() {
-    let (mut world, _, _, _, _) = WorldManager::new(
+    let mut world = WorldManager::new(
         true,
         OmniPeerId(0),
         SaveState::new("/tmp/ew_tmp_save".parse().unwrap()),
@@ -3203,7 +3098,7 @@ fn test_line_img() {
 #[test]
 #[serial]
 fn test_circ_img() {
-    let (mut world, _, _, _, _) = WorldManager::new(
+    let mut world = WorldManager::new(
         true,
         OmniPeerId(0),
         SaveState::new("/tmp/ew_tmp_save".parse().unwrap()),
@@ -3246,7 +3141,7 @@ fn test_circ_img() {
 #[test]
 #[serial]
 fn test_explosion_img_big_many() {
-    let (mut world, _, _, _, _) = WorldManager::new(
+    let mut world = WorldManager::new(
         true,
         OmniPeerId(0),
         SaveState::new("/tmp/ew_tmp_save".parse().unwrap()),
@@ -3354,8 +3249,7 @@ fn test_explosion_perf() {
     let mut total = 0;
     let iters = 64;
     for _ in 0..iters {
-        let (mut world, _, _, _, _) =
-            WorldManager::new(true, OmniPeerId(0), SaveState::new("/tmp/ew_tmp_save"));
+        let mut world = WorldManager::new(true, OmniPeerId(0), SaveState::new("/tmp/ew_tmp_save"));
         world
             .materials
             .insert(0, (0, 100, CellType::Liquid(LiquidType::Liquid), 0));
@@ -3403,8 +3297,7 @@ fn test_explosion_perf_unloaded() {
     let iters = 4;
     let mut n = 0;
     for _ in 0..iters {
-        let (mut world, _, _, _, _) =
-            WorldManager::new(true, OmniPeerId(0), SaveState::new("/tmp/ew_tmp_save"));
+        let mut world = WorldManager::new(true, OmniPeerId(0), SaveState::new("/tmp/ew_tmp_save"));
         world
             .materials
             .insert(0, (0, 100, CellType::Liquid(LiquidType::Liquid), 0));
@@ -3468,8 +3361,7 @@ fn test_explosion_perf_large() {
     let mut total = 0;
     let iters = 16;
     for _ in 0..iters {
-        let (mut world, _, _, _, _) =
-            WorldManager::new(true, OmniPeerId(0), SaveState::new("/tmp/ew_tmp_save"));
+        let mut world = WorldManager::new(true, OmniPeerId(0), SaveState::new("/tmp/ew_tmp_save"));
         world
             .materials
             .insert(0, (0, 100, CellType::Liquid(LiquidType::Liquid), 0));
@@ -3516,8 +3408,7 @@ fn test_line_perf() {
     let mut total = 0;
     let iters = 64;
     for _ in 0..iters {
-        let (mut world, _, _, _, _) =
-            WorldManager::new(true, OmniPeerId(0), SaveState::new("/tmp/ew_tmp_save"));
+        let mut world = WorldManager::new(true, OmniPeerId(0), SaveState::new("/tmp/ew_tmp_save"));
         world
             .materials
             .insert(0, (0, 100, CellType::Liquid(LiquidType::Liquid), 0));
@@ -3552,8 +3443,7 @@ fn test_circle_perf() {
     let mut total = 0;
     let iters = 64;
     for _ in 0..iters {
-        let (mut world, _, _, _, _) =
-            WorldManager::new(true, OmniPeerId(0), SaveState::new("/tmp/ew_tmp_save"));
+        let mut world = WorldManager::new(true, OmniPeerId(0), SaveState::new("/tmp/ew_tmp_save"));
         world
             .materials
             .insert(0, (0, 100, CellType::Liquid(LiquidType::Liquid), 0));
@@ -3588,8 +3478,7 @@ fn test_cut_perf() {
     let mut total = 0;
     let iters = 64;
     for _ in 0..iters {
-        let (mut world, _, _, _, _) =
-            WorldManager::new(true, OmniPeerId(0), SaveState::new("/tmp/ew_tmp_save"));
+        let mut world = WorldManager::new(true, OmniPeerId(0), SaveState::new("/tmp/ew_tmp_save"));
         world
             .materials
             .insert(0, (0, 100, CellType::Liquid(LiquidType::Liquid), 0));

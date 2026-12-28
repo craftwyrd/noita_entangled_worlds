@@ -230,6 +230,8 @@ local function allow_notplayer_perk(perk_id)
         FASTER_WANDS = true,
         EXTRA_MANA = true,
         RESPAWN = true,
+        -- Notplayer has to be killed to revive its player.
+        SAVING_GRACE = true,
         ESSENCE_LASER = true,
         ESSENCE_FIRE = true,
         ESSENCE_WATER = true,
@@ -378,6 +380,8 @@ local function player_died()
         pvp.move_next_hm(true)
         return
     end
+
+    player_fns.drop_carried_players(ctx.my_player)
 
     GameAddFlagRun("ew_flag_notplayer_active")
     if ctx.proxy_opt.no_notplayer then
@@ -791,6 +795,7 @@ ctx.cap.health = {
                 return
             end
             rpc.revive_message()
+            player_fns.drop_carried_players(ctx.my_player)
             local gold = get_gold()
             rpc.remove_homing(true)
             local item_data = inventory_helper.get_item_data(ctx.my_player)

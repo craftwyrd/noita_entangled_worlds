@@ -138,6 +138,7 @@ function net_handling.proxy.leave(_, peer_id)
     local player = ctx.players[peer_id]
     if player ~= nil then
         GamePrint("Player " .. player.name .. " left")
+        player_fns.drop_carried_players(player)
         EntityKill(player.entity)
         ctx.players[peer_id] = nil
     else
