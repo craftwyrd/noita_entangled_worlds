@@ -76,7 +76,7 @@ launcher_only_when_awaiting = 只能在“等待 Noita 连接”状态下启动�
 connect_settings = 游戏设置
 connect_settings_debug = 调试设置
 connect_settings_debug_en = 调试/作弊模式
-connect_settings_debug_fixed_seed = 使用固定种子
+connect_settings_debug_fixed_seed = 使用固定种子(每局都生成相同的世界)
 connect_settings_seed = 种子：
 connect_settings_max_players = 最大联机玩家数
 connect_settings_wsv = 要使用的世界同步版本：
@@ -84,32 +84,32 @@ connect_settings_player_tether = 启用玩家系绳
 connect_settings_player_tether_desc = 玩家系绳：当客户端玩家离主机足够远时，将其传送到主机。
 connect_settings_player_tether_length = 系绳距离
 connect_settings_item_dedup = 消除由世界生成产生的重复物品
-connect_settings_enemy_hp_scale = 敌人生命值倍率
+connect_settings_enemy_hp_scale = 敌人生命值倍率(1 为原版)
 connect_settings_local = 本地设置
 connect_settings_autostart = 自动启动游戏
 
 ## Game settings
 
-Player-have-same-starting-loadout = 玩家拥有相同的初始装备
+Player-have-same-starting-loadout = 所有玩家的初始法杖和药水相同(不勾选则各自随机)
 connect_settings_spacewars = 即使你没有 Steam 版游戏(例如使用 GOG 版)，也允许使用 Steam 网络联机。所有玩家都需要勾选此项才能生效，重启 noita_proxy 后生效
-Health-per-player = 每个玩家的生命值
-Enable-friendly-fire = 启用友军伤害，允许在游戏设置中选择队伍
-Have-perk-pools-be-independent-of-each-other = 启用神山独立天赋池
+Health-per-player = 每名玩家为共享生命值增加的上限
+Enable-friendly-fire = 启用友军伤害(启用后可在 Noita 的模组设置中选择队伍)
+Have-perk-pools-be-independent-of-each-other = 每名玩家的天赋池相互独立(各自在神山刷出不同的天赋)
 Amount-of-chunks-host-has-loaded-at-once-synced-enemies-and-physics-objects-need-to-be-loaded-in-by-host-to-be-rendered-by-clients = 主机一次加载的区块数量；同步的敌人和物理对象需要由主机加载，客户端才能渲染
-local_health_alternate_dont_run = 复活雕像不会跑
-revive_on_drop = 丢弃心脏时可在任意位置复活玩家
-local_health_desc_1 = 每个玩家都有自己的生命值，所有玩家死亡时本局游戏结束。
+local_health_alternate_dont_run = 玩家死后变成的心脏雕像留在原地，不会长腿走动
+revive_on_drop = 队友拾起雕像后，在任意位置丢下即可复活该玩家(不勾选则需丢到完全治疗道具旁)
+local_health_desc_1 = 每名玩家拥有独立的生命值，所有玩家都死亡时本局游戏结束。
 local_health_desc_2 = 允许玩家复活
-Health-percent-lost-on-reviving = 复活时损失的最大生命值百分比
-global_hp_loss = 全局损失生命值
-no_material_damage = notplayer不受到材料伤害
+Health-percent-lost-on-reviving = 每次复活时损失的当前生命值和最大生命值百分比
+global_hp_loss = 有人复活时，其他玩家也按上述比例损失生命值
+no_material_damage = notplayer(玩家死后变成的敌对分身，被击败后该玩家复活)免疫火焰、毒液、溺水等材料伤害
 perma_death = 玩家永久死亡
-physics_damage = notplayer会受到物理伤害
-shared_health_desc_1 = 生命值共享，值会随玩家数量变化。
-shared_health_desc_2 = 基于百分比的伤害和完全治疗会被调整。
-shared_health_desc_3 = 原始模式。
-Local-health = 独立生命值模式
-Local-health-alt = 独立生命值模式(替代)
+physics_damage = notplayer 会受到物理物体的撞击伤害
+shared_health_desc_1 = 所有玩家共享生命值，生命值上限随玩家数量增加。
+shared_health_desc_2 = 按百分比计算的伤害和完全治疗效果会相应调整。
+shared_health_desc_3 = 这是本模组最初的游戏模式。
+Local-health = 独立生命值模式(击败复活)
+Local-health-alt = 独立生命值模式(雕像复活)
 Local-health-perma = 独立生命值模式(永久死亡)
 Shared-health = 共享生命值模式
 Game-mode = 游戏模式
@@ -186,7 +186,64 @@ Lobby-list = 大厅列表
 ## Gamemode names
 
 game_mode_Shared = 共享生命值模式
-game_mode_LocalNormal = 独立生命值模式
+game_mode_LocalNormal = 独立生命值模式(击败复活)
 game_mode_LocalPermadeath = 独立生命值模式(永久死亡)
-game_mode_LocalAlternate = 独立生命值模式(替代)
+game_mode_LocalAlternate = 独立生命值模式(雕像复活)
 game_mode_PvP = PvP
+
+## PvP settings
+
+pvp_desc = 回合制 PvP：各回合在不同生物群系中对战，回合之间在神山休整。
+pvp_kill_steal = 击杀玩家时获得对方金币的百分比(启用金币共享时无效)
+pvp_dont_steal = 击杀者获得金币，但被击杀者不会损失金币
+pvp_chest_on_win = 回合获胜者在神山获得一个宝箱
+pvp_timed = 限制回合和神山休整的时间
+pvp_wait_for_time = 回合必须等倒计时结束(只剩一名幸存者时不会提前结束，也不判定胜者)
+pvp_time_in_hm = 神山休整时间(秒)
+pvp_time_in_round = 每回合时间(秒)
+pvp_wait_on_players = 等所有玩家都结束当前回合后，才能开始下一回合
+
+## Host settings
+
+settings_world_generation = 世界生成
+duplicate_synced_entities = 不对同步实体去重(每个玩家都可能各生成一份，同一物品或敌人会出现多个)
+nice_terraforming = 让黑洞和爆炸也能破坏尚未探索过的区块
+disable_kummitus = 仅在房主端保留 Kummitus(手持你过往法杖的玩家幽灵)，其他玩家端不生成
+give_host_sampo = 其他玩家拾取 Sampo 时，将其转移到房主所在位置
+spell_ban_list = 禁用的法术：填写内部 ID，用英文逗号分隔且不加空格，例如 NUKE,BLACK_HOLE
+settings_player = 玩家设置
+share_gold = 所有玩家共享金币
+home_on_players = 追踪类法术也会追踪玩家
+settings_perks = 天赋
+perk_ban_list = 禁用的天赋：填写内部 ID，用英文逗号分隔且不加空格，例如 EDIT_WANDS_EVERYWHERE
+disabled_globals = 不再全队共享的全局天赋：这类天赋默认一人拾取、全队生效。填写内部 ID，用英文逗号分隔且不加空格，可用 ID 见 perk_fns.lua 中的 global_perks。可能导致异常，由此产生的问题请勿反馈
+
+## Audio settings
+
+audio_dropoff = 他人语音随距离衰减的速度(越大衰减越快，0 为不衰减)
+audio_range = 语音最远可听距离(像素，超出后听不到)
+audio_input_volume = 麦克风总音量
+audio_output_volume = 语音播放总音量
+audio_loopback = 监听自己的声音(用于测试麦克风)
+audio_global = 让其他人无论距离多远都能听到我
+audio_push_to_talk = 按键说话(默认 T 键，可在 Noita 的模组设置中修改)
+audio_player_position = 以角色位置而非镜头位置计算语音距离
+audio_mute_in = 关闭麦克风
+audio_mute_in_while_polied = 被变形时关闭麦克风
+audio_mute_in_while_dead = 死亡时关闭麦克风
+audio_mute_out = 不播放他人语音
+audio_disabled = 完全禁用语音功能
+audio_input_device = 输入设备(麦克风)
+audio_output_device = 输出设备(扬声器/耳机)
+audio_default = 恢复默认语音设置
+
+## Lobby and local options
+
+show_host_settings = 显示房主设置(游戏规则)
+show_audio_settings = 显示语音设置
+allow_friends = 允许 Steam 好友加入(公开大厅时无需勾选)
+nickname = 昵称
+no_more_players = 禁止新玩家加入
+no_chunkmap_to_players = 不向其他玩家发送区块地图
+no_chunkmap = 不保存区块地图(默认勾选：当前实现在长时间游戏时会不断占用更多内存和显存)
+invert_border = 反转边框颜色

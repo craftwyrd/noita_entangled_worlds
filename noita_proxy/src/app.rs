@@ -555,13 +555,13 @@ impl App {
                         ui.set_min_size(ui.available_size());
                         ScrollArea::both().auto_shrink(false).show(ui, |ui| {
                             self.show_local_settings(ui);
-                            if ui.button("Show host settings").clicked() {
+                            if ui.button(tr("show_host_settings")).clicked() {
                                 self.show_host_settings = !self.show_host_settings
                             }
                             if self.show_host_settings {
                                 self.app_saved_state.game_settings.show_editor(ui, true)
                             }
-                            if ui.button("Show audio settings").clicked() {
+                            if ui.button(tr("show_audio_settings")).clicked() {
                                 self.show_audio_settings = !self.show_audio_settings
                             }
                             if self.show_audio_settings {
@@ -739,7 +739,7 @@ impl App {
                     &mut self.app_saved_state.public_lobby,
                     tr("Make-lobby-public"),
                 );
-                ui.checkbox(&mut self.app_saved_state.allow_friends, "Allow friends");
+                ui.checkbox(&mut self.app_saved_state.allow_friends, tr("allow_friends"));
                 if ui.button(tr("connect_steam_connect")).clicked() {
                     let id = self.clipboard.as_mut().and_then(|c| c.get_text().ok());
                     match id {
@@ -809,7 +809,7 @@ impl App {
             );
             if ui
                 .horizontal(|ui| {
-                    ui.label("nickname");
+                    ui.label(tr("nickname"));
                     ui.text_edit_singleline(&mut temp)
                 })
                 .inner
@@ -1046,17 +1046,18 @@ impl App {
                 ui.separator();
             }
             if let Some(game) = self.paths.noita_exe().parent()
-                && let Ok(s) = fs::read_to_string(game.join("logger.txt")) {
-                    let l = self.noitalog.len();
-                    if l != 0 && s.len() >= self.noitalog[l - 1].len() {
-                        if s.len() != self.noitalog[l - 1].len() {
-                            self.noitalog[l - 1] = s
-                        }
-                    } else {
-                        self.noitalog_number = self.noitalog.len();
-                        self.noitalog.push(s);
+                && let Ok(s) = fs::read_to_string(game.join("logger.txt"))
+            {
+                let l = self.noitalog.len();
+                if l != 0 && s.len() >= self.noitalog[l - 1].len() {
+                    if s.len() != self.noitalog[l - 1].len() {
+                        self.noitalog[l - 1] = s
                     }
+                } else {
+                    self.noitalog_number = self.noitalog.len();
+                    self.noitalog.push(s);
                 }
+            }
             match self.connected_menu {
                 ConnectedMenu::Normal => {
                     if netman.peer.is_steam() {
@@ -1123,17 +1124,14 @@ impl App {
                         ui.add_space(15.0);
                         {
                             let mut temp = netman.no_more_players.load(Ordering::Relaxed);
-                            if ui
-                                .checkbox(&mut temp, "don't let more players join")
-                                .changed()
-                            {
+                            if ui.checkbox(&mut temp, tr("no_more_players")).changed() {
                                 netman.no_more_players.store(temp, Ordering::Relaxed);
                             }
                         }
                         {
                             let mut temp = netman.no_chunkmap_to_players.load(Ordering::Relaxed);
                             if ui
-                                .checkbox(&mut temp, "don't send chunk map to players")
+                                .checkbox(&mut temp, tr("no_chunkmap_to_players"))
                                 .changed()
                             {
                                 netman.no_chunkmap_to_players.store(temp, Ordering::Relaxed);
@@ -1141,7 +1139,7 @@ impl App {
                         }
                         {
                             let mut temp = netman.no_chunkmap.load(Ordering::Relaxed);
-                            if ui.checkbox(&mut temp, "don't save chunk map, chunkmap is disabled by default do to current implementation ram/vram leaking on long runs").changed() {
+                            if ui.checkbox(&mut temp, tr("no_chunkmap")).changed() {
                                 netman.no_chunkmap.store(temp, Ordering::Relaxed);
                             }
                         }
@@ -1231,9 +1229,10 @@ impl App {
                                 ui.add(Slider::new(&mut self.noitalog_number, 0..=l - 1));
                             }
                             if let Some(clipboard) = self.clipboard.as_mut()
-                                && ui.button("save to clipboard").clicked() {
-                                    let _ = clipboard.set_text(&s);
-                                }
+                                && ui.button("save to clipboard").clicked()
+                            {
+                                let _ = clipboard.set_text(&s);
+                            }
                         });
                         ScrollArea::vertical()
                             .auto_shrink([false; 2])
@@ -1253,10 +1252,10 @@ impl App {
                         path.parent().unwrap().join(paths::DEFAULT_PROXY_LOG_NAME)
                     } else {
                         paths::DEFAULT_PROXY_LOG_NAME.into()
-                    })
-                        && s.len() > self.proxylog.len() {
-                            self.proxylog = s
-                        }
+                    }) && s.len() > self.proxylog.len()
+                    {
+                        self.proxylog = s
+                    }
                     let mut s = self.proxylog.clone() + "\n";
                     ScrollArea::vertical()
                         .auto_shrink([false; 2])

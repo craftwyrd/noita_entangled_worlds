@@ -7,6 +7,7 @@ use eframe::egui::{ComboBox, Slider, Ui};
 use std::collections::HashMap;
 
 use crate::net::omni::OmniPeerId;
+use crate::tr;
 
 #[derive(Debug, Serialize, Deserialize, Decode, Encode, Clone)]
 #[serde(default)]
@@ -63,46 +64,49 @@ impl Default for AudioSettings {
 impl AudioSettings {
     pub fn show_ui(&mut self, ui: &mut Ui, main: bool) -> bool {
         let mut changed = false;
-        ui.label("drop off rate of audio from others");
+        ui.label(tr("audio_dropoff"));
         changed |= ui
             .add(Slider::new(&mut self.dropoff, 0.0..=128.0))
             .changed();
-        ui.label("maximal range of audio");
+        ui.label(tr("audio_range"));
         changed |= ui.add(Slider::new(&mut self.range, 0..=4096)).changed();
-        ui.label("global input volume");
+        ui.label(tr("audio_input_volume"));
         changed |= ui
             .add(Slider::new(&mut self.global_input_volume, 0.0..=8.0))
             .changed();
-        ui.label("global output volume");
+        ui.label(tr("audio_output_volume"));
         changed |= ui
             .add(Slider::new(&mut self.global_output_volume, 0.0..=8.0))
             .changed();
-        changed |= ui.checkbox(&mut self.loopback, "loopback audio").changed();
         changed |= ui
-            .checkbox(&mut self.global, "have voice always be played")
+            .checkbox(&mut self.loopback, tr("audio_loopback"))
+            .changed();
+        changed |= ui.checkbox(&mut self.global, tr("audio_global")).changed();
+        changed |= ui
+            .checkbox(&mut self.push_to_talk, tr("audio_push_to_talk"))
+            .changed();
+        changed |= ui
+            .checkbox(&mut self.player_position, tr("audio_player_position"))
+            .changed();
+        changed |= ui
+            .checkbox(&mut self.mute_in, tr("audio_mute_in"))
             .changed();
         changed |= ui
             .checkbox(
-                &mut self.push_to_talk,
-                "push to talk, keybinds in noita, T by default",
+                &mut self.mute_in_while_polied,
+                tr("audio_mute_in_while_polied"),
             )
             .changed();
         changed |= ui
-            .checkbox(
-                &mut self.player_position,
-                "use player position rather than camera position",
-            )
-            .changed();
-        changed |= ui.checkbox(&mut self.mute_in, "mute input").changed();
-        changed |= ui
-            .checkbox(&mut self.mute_in_while_polied, "mute input while polied")
+            .checkbox(&mut self.mute_in_while_dead, tr("audio_mute_in_while_dead"))
             .changed();
         changed |= ui
-            .checkbox(&mut self.mute_in_while_dead, "mute input while dead")
+            .checkbox(&mut self.mute_out, tr("audio_mute_out"))
             .changed();
-        changed |= ui.checkbox(&mut self.mute_out, "mute output").changed();
         if main {
-            changed |= ui.checkbox(&mut self.disabled, "disabled").changed();
+            changed |= ui
+                .checkbox(&mut self.disabled, tr("audio_disabled"))
+                .changed();
             if self.input_devices.is_empty() && !self.disabled {
                 #[cfg(target_os = "linux")]
                 let host = cpal::available_hosts()
@@ -127,7 +131,7 @@ impl AudioSettings {
                     self.output_device = host.default_output_device().and_then(|a| a.name().ok())
                 }
             }
-            ComboBox::from_label("Input Device")
+            ComboBox::from_label(tr("audio_input_device"))
                 .selected_text(
                     self.input_device
                         .clone()
@@ -144,7 +148,7 @@ impl AudioSettings {
                         }
                     }
                 });
-            ComboBox::from_label("Output Device")
+            ComboBox::from_label(tr("audio_output_device"))
                 .selected_text(
                     self.output_device
                         .clone()
@@ -162,7 +166,7 @@ impl AudioSettings {
                     }
                 });
         }
-        if ui.button("default").clicked() {
+        if ui.button(tr("audio_default")).clicked() {
             *self = Default::default();
             changed = true;
         }

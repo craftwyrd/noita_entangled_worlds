@@ -213,7 +213,7 @@ impl GameSettings {
                             .radio_value(
                                 &mut temp,
                                 GameMode::LocalHealth(LocalHealthMode::PvP),
-                                "PvP",
+                                tr("game_mode_PvP"),
                             )
                             .changed()
                     {
@@ -293,9 +293,13 @@ impl GameSettings {
                                     }
                                 }
                                 {
-                                    let mut temp =
-                                        game_settings.local_health_alternate_dont_run.unwrap_or(def.local_health_alternate_dont_run);
-                                    if ui.checkbox(&mut temp, tr("local_health_alternate_dont_run")).changed() {
+                                    let mut temp = game_settings
+                                        .local_health_alternate_dont_run
+                                        .unwrap_or(def.local_health_alternate_dont_run);
+                                    if ui
+                                        .checkbox(&mut temp, tr("local_health_alternate_dont_run"))
+                                        .changed()
+                                    {
                                         game_settings.local_health_alternate_dont_run = Some(temp)
                                     }
                                 }
@@ -312,10 +316,10 @@ impl GameSettings {
                             }
 
                             LocalHealthMode::PvP => {
-                                ui.label("round based pvp mode");
+                                ui.label(tr("pvp_desc"));
                                 ui.add_space(5.0);
                                 {
-                                    ui.label("% money stolen on kill");
+                                    ui.label(tr("pvp_kill_steal"));
                                     let mut temp =
                                         game_settings.pvp_kill_steal.unwrap_or(def.pvp_kill_steal);
                                     if ui.add(Slider::new(&mut temp, 0..=100)).changed() {
@@ -325,22 +329,19 @@ impl GameSettings {
                                 {
                                     let mut temp =
                                         game_settings.dont_steal.unwrap_or(def.dont_steal);
-                                    if ui
-                                        .checkbox(&mut temp, "just gain money instead of stealing")
-                                        .changed()
-                                    {
+                                    if ui.checkbox(&mut temp, tr("pvp_dont_steal")).changed() {
                                         game_settings.dont_steal = Some(temp)
                                     }
                                 }
                                 {
                                     let mut temp =
                                         game_settings.chest_on_win.unwrap_or(def.chest_on_win);
-                                    if ui.checkbox(&mut temp, "spawns chest on win").changed() {
+                                    if ui.checkbox(&mut temp, tr("pvp_chest_on_win")).changed() {
                                         game_settings.chest_on_win = Some(temp)
                                     }
                                 }
                                 let mut timed = game_settings.timed.unwrap_or(def.timed);
-                                if ui.checkbox(&mut timed, "timed rounds/hm").changed() {
+                                if ui.checkbox(&mut timed, tr("pvp_timed")).changed() {
                                     game_settings.timed = Some(timed)
                                 }
                                 if timed {
@@ -348,15 +349,13 @@ impl GameSettings {
                                         let mut temp = game_settings
                                             .wait_for_time
                                             .unwrap_or(def.wait_for_time);
-                                        if ui
-                                            .checkbox(&mut temp, "wait on time to finish round")
-                                            .changed()
+                                        if ui.checkbox(&mut temp, tr("pvp_wait_for_time")).changed()
                                         {
                                             game_settings.wait_for_time = Some(temp)
                                         }
                                     }
                                     {
-                                        ui.label("time in hm");
+                                        ui.label(tr("pvp_time_in_hm"));
                                         let mut temp =
                                             game_settings.time_in_hm.unwrap_or(def.time_in_hm);
                                         if ui.add(Slider::new(&mut temp, 30..=1200)).changed() {
@@ -364,7 +363,7 @@ impl GameSettings {
                                         }
                                     }
                                     {
-                                        ui.label("time in round");
+                                        ui.label(tr("pvp_time_in_round"));
                                         let mut temp =
                                             game_settings.time_out_hm.unwrap_or(def.time_out_hm);
                                         if ui.add(Slider::new(&mut temp, 30..=1200)).changed() {
@@ -375,13 +374,7 @@ impl GameSettings {
                                     let mut temp = game_settings
                                         .wait_on_players
                                         .unwrap_or(def.wait_on_players);
-                                    if ui
-                                        .checkbox(
-                                            &mut temp,
-                                            "wait on players to finish round to start next round",
-                                        )
-                                        .changed()
-                                    {
+                                    if ui.checkbox(&mut temp, tr("pvp_wait_on_players")).changed() {
                                         game_settings.wait_on_players = Some(temp)
                                     }
                                 }
@@ -404,7 +397,7 @@ impl GameSettings {
                 }
             }
             ui.add_space(10.0);
-            ui.label("World generation");
+            ui.label(tr("settings_world_generation"));
             ui.horizontal(|ui| {
                 ui.checkbox(
                     &mut game_settings.use_constant_seed,
@@ -419,7 +412,7 @@ impl GameSettings {
             {
                 let mut temp = game_settings.duplicate.unwrap_or(def.duplicate);
                 if ui
-                    .checkbox(&mut temp, "duplicate synced entities")
+                    .checkbox(&mut temp, tr("duplicate_synced_entities"))
                     .changed()
                 {
                     game_settings.duplicate = Some(temp)
@@ -429,13 +422,7 @@ impl GameSettings {
                 let mut temp = game_settings
                     .nice_terraforming
                     .unwrap_or(def.nice_terraforming);
-                if ui
-                    .checkbox(
-                        &mut temp,
-                        "fix blackholes/explosions to work in unseen chunks",
-                    )
-                    .changed()
-                {
+                if ui.checkbox(&mut temp, tr("nice_terraforming")).changed() {
                     game_settings.nice_terraforming = Some(temp)
                 }
             }
@@ -443,19 +430,13 @@ impl GameSettings {
                 let mut temp = game_settings
                     .disable_kummitus
                     .unwrap_or(def.disable_kummitus);
-                if ui
-                    .checkbox(&mut temp, "disable kummitus on non hosts")
-                    .changed()
-                {
+                if ui.checkbox(&mut temp, tr("disable_kummitus")).changed() {
                     game_settings.disable_kummitus = Some(temp)
                 }
             }
             {
                 let mut temp = game_settings.give_host_sampo.unwrap_or(def.give_host_sampo);
-                if ui
-                    .checkbox(&mut temp, "give host sampo on collection")
-                    .changed()
-                {
+                if ui.checkbox(&mut temp, tr("give_host_sampo")).changed() {
                     game_settings.give_host_sampo = Some(temp)
                 }
             }
@@ -477,7 +458,7 @@ impl GameSettings {
                     .spell_ban_list
                     .clone()
                     .unwrap_or(def.spell_ban_list);
-                ui.label("spell ban list, by internal names, comma separated");
+                ui.label(tr("spell_ban_list"));
                 if ui
                     .add_sized(
                         [ui.available_width() - 30.0, 20.0],
@@ -489,7 +470,7 @@ impl GameSettings {
                 }
             }
             ui.add_space(10.0);
-            ui.label("Player settings");
+            ui.label(tr("settings_player"));
             ui.horizontal(|ui| {
                 ui.label(tr("connect_settings_max_players"));
                 let mut temp = game_settings.max_players.unwrap_or(def.max_players);
@@ -505,7 +486,7 @@ impl GameSettings {
             }
             {
                 let mut temp = game_settings.share_gold.unwrap_or(def.share_gold);
-                if ui.checkbox(&mut temp, "Share Gold").changed() {
+                if ui.checkbox(&mut temp, tr("share_gold")).changed() {
                     game_settings.share_gold = Some(temp)
                 }
             }
@@ -520,15 +501,12 @@ impl GameSettings {
             }
             {
                 let mut temp = game_settings.home_on_players.unwrap_or(def.home_on_players);
-                if ui
-                    .checkbox(&mut temp, "have homing home on players")
-                    .changed()
-                {
+                if ui.checkbox(&mut temp, tr("home_on_players")).changed() {
                     game_settings.home_on_players = Some(temp)
                 }
             }
             ui.add_space(10.0);
-            ui.label("Perks");
+            ui.label(tr("settings_perks"));
             {
                 let mut temp = game_settings.randomize_perks.unwrap_or(def.randomize_perks);
                 if ui
@@ -546,7 +524,7 @@ impl GameSettings {
                     .perk_ban_list
                     .clone()
                     .unwrap_or(def.perk_ban_list);
-                ui.label("perk ban list, by internal names, comma separated");
+                ui.label(tr("perk_ban_list"));
                 if ui
                     .add_sized(
                         [ui.available_width() - 30.0, 20.0],
@@ -562,7 +540,7 @@ impl GameSettings {
                     .disabled_globals
                     .clone()
                     .unwrap_or(def.disabled_globals);
-                ui.label("global perks to ignore, by internal names, comma separated, will cause undefined behaviour do not report issues, find list in perk_fns.lua");
+                ui.label(tr("disabled_globals"));
                 if ui
                     .add_sized(
                         [ui.available_width() - 30.0, 20.0],

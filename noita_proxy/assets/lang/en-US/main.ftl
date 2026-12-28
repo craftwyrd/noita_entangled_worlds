@@ -190,3 +190,60 @@ game_mode_LocalNormal = Local health
 game_mode_LocalPermadeath = Local health (Permadeath)
 game_mode_LocalAlternate = Local health (Alternate)
 game_mode_PvP = PvP
+
+## PvP settings
+
+pvp_desc = round based pvp mode
+pvp_kill_steal = % money stolen on kill
+pvp_dont_steal = just gain money instead of stealing
+pvp_chest_on_win = spawns chest on win
+pvp_timed = timed rounds/hm
+pvp_wait_for_time = wait on time to finish round
+pvp_time_in_hm = time in hm
+pvp_time_in_round = time in round
+pvp_wait_on_players = wait on players to finish round to start next round
+
+## Host settings
+
+settings_world_generation = World generation
+duplicate_synced_entities = duplicate synced entities
+nice_terraforming = fix blackholes/explosions to work in unseen chunks
+disable_kummitus = disable kummitus on non hosts
+give_host_sampo = give host sampo on collection
+spell_ban_list = spell ban list, by internal names, comma separated
+settings_player = Player settings
+share_gold = Share Gold
+home_on_players = have homing home on players
+settings_perks = Perks
+perk_ban_list = perk ban list, by internal names, comma separated
+disabled_globals = global perks to ignore, by internal names, comma separated, will cause undefined behaviour do not report issues, find list in perk_fns.lua
+
+## Audio settings
+
+audio_dropoff = drop off rate of audio from others
+audio_range = maximal range of audio
+audio_input_volume = global input volume
+audio_output_volume = global output volume
+audio_loopback = loopback audio
+audio_global = have voice always be played
+audio_push_to_talk = push to talk, keybinds in noita, T by default
+audio_player_position = use player position rather than camera position
+audio_mute_in = mute input
+audio_mute_in_while_polied = mute input while polied
+audio_mute_in_while_dead = mute input while dead
+audio_mute_out = mute output
+audio_disabled = disabled
+audio_input_device = Input Device
+audio_output_device = Output Device
+audio_default = default
+
+## Lobby and local options
+
+show_host_settings = Show host settings
+show_audio_settings = Show audio settings
+allow_friends = Allow friends
+nickname = nickname
+no_more_players = don't let more players join
+no_chunkmap_to_players = don't send chunk map to players
+no_chunkmap = don't save chunk map, chunkmap is disabled by default do to current implementation ram/vram leaking on long runs
+invert_border = Invert border
