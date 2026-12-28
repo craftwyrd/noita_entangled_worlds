@@ -28,6 +28,7 @@ mod app;
 mod audio_settings;
 mod game_map;
 mod game_settings;
+mod perks;
 mod player_settings;
 
 mod cli;

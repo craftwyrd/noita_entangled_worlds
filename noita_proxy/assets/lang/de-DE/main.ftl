@@ -16,7 +16,6 @@ button_select_again = Erneut auswählen
 button_back = Zurück
 
 button_set_lang = Sprache auswählen
-button_open_discord = Discord Server
 
 modman = Mod-Manager
 modman_found_automatically = Ein Spiel-Pfad wurde automatisch gefunden:

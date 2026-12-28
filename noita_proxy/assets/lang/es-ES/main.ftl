@@ -16,7 +16,6 @@ button_select_again = Vuelve a seleccionar
 button_back = Atrás
 
 button_set_lang = Escoje un lenguaje
-button_open_discord = Servidor de Discord
 
 modman = Gestor de Mods
 modman_found_automatically = Ruta encontrada automáticamente

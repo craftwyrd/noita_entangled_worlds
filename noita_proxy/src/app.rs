@@ -20,9 +20,9 @@ use tracing::{error, info};
 use unic_langid::LanguageIdentifier;
 
 use eframe::egui::{
-    self, Align2, Button, Color32, Context, FontDefinitions, FontFamily, ImageButton,
-    InnerResponse, Key, Layout, Margin, OpenUrl, Rect, RichText, ScrollArea, Slider,
-    TextureOptions, ThemePreference, Ui, UiBuilder, Vec2, Visuals, Window,
+    self, Align2, Button, Color32, Context, FontDefinitions, FontFamily, InnerResponse, Key,
+    Layout, Margin, Rect, RichText, ScrollArea, Slider, TextureOptions, ThemePreference, Ui,
+    UiBuilder, Vec2, Visuals, Window,
 };
 
 use crate::{
@@ -53,6 +53,8 @@ use crate::{
     util::steam_helper::LobbyExtraData,
 };
 use crate::{DEFAULT_PORT, lang::LANGS};
+
+const QQ_GROUP_ID: &str = "1137811029";
 
 enum AppState {
     Connect,
@@ -147,6 +149,7 @@ pub struct App {
     copied_lobby: bool,
     my_lobby_kind: LobbyKind,
     show_lobby_list: bool,
+    show_qq_group: bool,
     map: ImageMap,
     refresh_timer: time::Instant,
     noitalog_number: usize,
@@ -257,6 +260,7 @@ impl App {
             copied_lobby: true,
             my_lobby_kind,
             show_lobby_list: false,
+            show_qq_group: false,
             map: Default::default(),
             refresh_timer: time::Instant::now(),
             noitalog_number: 0,
@@ -540,7 +544,7 @@ impl App {
                     filled_group(ui, |ui| {
                         ui.set_min_size(ui.available_size());
 
-                        self.panel_right_bar(ui, ctx);
+                        self.panel_right_bar(ui);
                     })
                 },
             );
@@ -601,6 +605,8 @@ impl App {
                 },
             );
         });
+
+        self.qq_group_window(ctx);
 
         if self.show_lobby_list {
             let mut connect_to = None;
@@ -696,7 +702,28 @@ impl App {
         }
     }
 
-    fn panel_right_bar(&mut self, ui: &mut Ui, ctx: &Context) {
+    fn qq_group_window(&mut self, ctx: &Context) {
+        Window::new(tr("button_qq_group"))
+            .auto_sized()
+            .anchor(Align2::CENTER_CENTER, [0.0, 0.0])
+            .open(&mut self.show_qq_group)
+            .show(ctx, |ui| {
+                ui.add(
+                    egui::Image::new(egui::include_image!("../assets/qq_group.png"))
+                        .fit_to_exact_size(Vec2::new(261.0, 330.5)),
+                );
+                ui.horizontal(|ui| {
+                    ui.label(QQ_GROUP_ID);
+                    if ui.button(tr("qq_group_copy")).clicked()
+                        && let Some(clipboard) = self.clipboard.as_mut()
+                    {
+                        let _ = clipboard.set_text(QQ_GROUP_ID);
+                    }
+                });
+            });
+    }
+
+    fn panel_right_bar(&mut self, ui: &mut Ui) {
         let lang_label = self
             .app_saved_state
             .lang_id
@@ -709,14 +736,11 @@ impl App {
         {
             self.state = AppState::LangPick;
         }
-        if square_button_icon(
-            ui,
-            egui::Image::new(egui::include_image!("../assets/discord-mark-white.png")),
-        )
-        .on_hover_text(tr("button_open_discord"))
-        .clicked()
+        if square_button_text(ui, "QQ", 21.0)
+            .on_hover_text(tr("button_qq_group"))
+            .clicked()
         {
-            ctx.open_url(OpenUrl::new_tab("https://discord.gg/uAK7utvVWN"));
+            self.show_qq_group = !self.show_qq_group;
         }
         let secret_active = ui.input(|i| i.modifiers.ctrl && i.key_down(Key::D));
         if secret_active && ui.button("reset all data").clicked() {
@@ -1499,14 +1523,6 @@ fn heading_with_underline(ui: &mut Ui, text: impl Into<RichText>) {
 fn square_button_text(ui: &mut Ui, text: &str, size: f32) -> egui::Response {
     let side = ui.available_width();
     ui.add_sized([side, side], Button::new(RichText::new(text).size(size)))
-}
-
-fn square_button_icon(ui: &mut Ui, icon: egui::Image) -> egui::Response {
-    let side = ui.available_width();
-    ui.add_sized(
-        [side, side],
-        ImageButton::new(icon), // Somewhy it doesnt inherit style correctly
-    )
 }
 
 fn draw_bg(ui: &mut Ui) {

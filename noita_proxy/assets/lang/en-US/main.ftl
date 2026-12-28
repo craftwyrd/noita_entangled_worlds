@@ -16,7 +16,8 @@ button_select_again = Select again
 button_back = Back
 
 button_set_lang = Select language
-button_open_discord = Discord server
+button_qq_group = QQ group
+qq_group_copy = Copy group number
 
 modman = Mod manager
 modman_found_automatically = Found a path automatically:
@@ -216,8 +217,23 @@ settings_player = Player settings
 share_gold = Share Gold
 home_on_players = have homing home on players
 settings_perks = Perks
-perk_ban_list = perk ban list, by internal names, comma separated
-disabled_globals = global perks to ignore, by internal names, comma separated, will cause undefined behaviour do not report issues, find list in perk_fns.lua
+perk_ban_list = Banned perks
+perk_ban_list_hint = Banned perks no longer appear in holy mountains. Click a perk to ban or allow it.
+perk_ban_count = { $count } banned
+perk_ban_recommended = Recommended to ban (known multiplayer bugs)
+perk_ban_reason_homunculus = Can crash the game while several players are connected
+perk_ban_reason_saving_grace = Dying while polymorphed can leave you stuck at 1 hp and impossible to revive
+perk_ban_others = Other perks
+perk_ban_list_ids = Perks from other mods
+perk_ban_list_ids_hint = Internal ids of all banned perks, comma separated without spaces
+shared_globals = Shared perks
+shared_globals_hint = When one player picks up a shared perk, the whole team gets it. Click a perk to stop or resume sharing it. Not sharing may cause undefined behaviour, please do not report issues caused by it.
+shared_globals_count = { $count } shared
+shared_globals_ids = Global perks from other mods
+shared_globals_ids_hint = Internal ids of all global perks that are not shared, comma separated without spaces
+perk_search = Search perks
+perk_search_empty = No matching perks
+perk_popup_done = Done
 
 ## Audio settings
 

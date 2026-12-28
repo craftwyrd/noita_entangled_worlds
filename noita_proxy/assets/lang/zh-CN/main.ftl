@@ -16,7 +16,8 @@ button_select_again = 再次选择
 button_back = 返回
 
 button_set_lang = 设置语言
-button_open_discord = 打开 Discord 服务器
+button_qq_group = QQ 交流群
+qq_group_copy = 复制群号
 
 modman = Mod 管理
 modman_found_automatically = 自动寻找路径：
@@ -216,8 +217,23 @@ settings_player = 玩家设置
 share_gold = 所有玩家共享金币
 home_on_players = 追踪类法术也会追踪玩家
 settings_perks = 天赋
-perk_ban_list = 禁用的天赋：填写内部 ID，用英文逗号分隔且不加空格，例如 EDIT_WANDS_EVERYWHERE
-disabled_globals = 不再全队共享的全局天赋：这类天赋默认一人拾取、全队生效。填写内部 ID，用英文逗号分隔且不加空格，可用 ID 见 perk_fns.lua 中的 global_perks。可能导致异常，由此产生的问题请勿反馈
+perk_ban_list = 禁用的天赋
+perk_ban_list_hint = 禁用后不再出现在神山中。点击天赋即可禁用或恢复。
+perk_ban_count = 已禁用 { $count } 个
+perk_ban_recommended = 推荐禁用（联机时有已知 bug）
+perk_ban_reason_homunculus = 多人同时在线时可能导致游戏崩溃
+perk_ban_reason_saving_grace = 变形状态下死亡可能卡在 1 点生命值，无法被复活
+perk_ban_others = 其他天赋
+perk_ban_list_ids = 其他 mod 的天赋
+perk_ban_list_ids_hint = 所有禁用天赋的内部 ID，用英文逗号分隔且不加空格
+shared_globals = 向队友共享的天赋
+shared_globals_hint = 一人拾取，全队生效。点击天赋即可取消或恢复共享。取消共享可能导致异常，由此产生的问题请勿反馈。
+shared_globals_count = 共享 { $count } 个
+shared_globals_ids = 其他 mod 的全局天赋
+shared_globals_ids_hint = 所有不共享的全局天赋的内部 ID，用英文逗号分隔且不加空格
+perk_search = 搜索天赋
+perk_search_empty = 没有匹配的天赋
+perk_popup_done = 完成
 
 ## Audio settings
 

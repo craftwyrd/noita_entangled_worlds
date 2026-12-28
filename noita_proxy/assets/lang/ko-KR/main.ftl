@@ -16,7 +16,6 @@ button_select_again = 다시 확인
 button_back = 뒤로
 
 button_set_lang = 언어 선택
-button_open_discord = 디스코드 서버
 
 modman = 모드 관리자
 modman_found_automatically = 자동으로 경로를 찾았습니다:

@@ -6,7 +6,7 @@ use eframe::egui::{Color32, DragValue, Slider, TextEdit, Ui};
 use std::fmt::Display;
 use std::str::FromStr;
 
-use super::tr;
+use super::{perks, tr};
 
 #[derive(Debug, Decode, Encode, Clone, Serialize, Deserialize, PartialEq, Default)]
 #[serde(default)]
@@ -184,7 +184,7 @@ impl GameSettings {
     pub fn show_editor(&mut self, ui: &mut Ui, enabled: bool) {
         ui.add_enabled_ui(enabled, |ui| {
             let def = DefaultSettings::default();
-            let game_settings = self;
+            let game_settings = &mut *self;
             ui.horizontal(|ui| {
                 ui.vertical(|ui| {
                     let mut temp = game_settings.game_mode.unwrap_or(def.game_mode);
@@ -537,40 +537,28 @@ impl GameSettings {
                     game_settings.randomize_perks = Some(temp)
                 }
             }
-            {
-                let mut temp = game_settings
-                    .perk_ban_list
-                    .clone()
-                    .unwrap_or(def.perk_ban_list);
-                ui.label(tr("perk_ban_list"));
-                if ui
-                    .add_sized(
-                        [ui.available_width() - 30.0, 20.0],
-                        TextEdit::singleline(&mut temp),
-                    )
-                    .changed()
-                {
-                    game_settings.perk_ban_list = Some(temp)
-                }
-            }
-            {
-                let mut temp = game_settings
-                    .disabled_globals
-                    .clone()
-                    .unwrap_or(def.disabled_globals);
-                ui.label(tr("disabled_globals"));
-                if ui
-                    .add_sized(
-                        [ui.available_width() - 30.0, 20.0],
-                        TextEdit::singleline(&mut temp),
-                    )
-                    .changed()
-                {
-                    game_settings.disabled_globals = Some(temp)
-                }
-            }
+        });
+
+        // Outside of the block above, so that clients can open the popups to look at the lists.
+        let def = DefaultSettings::default();
+        let mut ban_list = self.perk_ban_list.clone().unwrap_or(def.perk_ban_list);
+        let mut disabled_globals = self
+            .disabled_globals
+            .clone()
+            .unwrap_or(def.disabled_globals);
+        let (bans_changed, globals_changed) =
+            perks::show_settings(ui, enabled, &mut ban_list, &mut disabled_globals);
+        if bans_changed {
+            self.perk_ban_list = Some(ban_list)
+        }
+        if globals_changed {
+            self.disabled_globals = Some(disabled_globals)
+        }
+
+        ui.add_space(10.0);
+        ui.add_enabled_ui(enabled, |ui| {
             if ui.button(tr("apply_default_settings")).clicked() {
-                *game_settings = GameSettings::default()
+                *self = GameSettings::default()
             }
         });
     }
