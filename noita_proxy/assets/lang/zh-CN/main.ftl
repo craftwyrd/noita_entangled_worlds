@@ -207,6 +207,7 @@ pvp_wait_on_players = 等所有玩家都结束当前回合后，才能开始下�
 
 settings_world_generation = 世界生成
 duplicate_synced_entities = 不对同步实体去重(每个玩家都可能各生成一份，同一物品或敌人会出现多个)
+duplicate_items_only = 仅物品生成多份，怪物只保留一份
 nice_terraforming = 让黑洞和爆炸也能破坏尚未探索过的区块
 disable_kummitus = 仅在房主端保留 Kummitus(手持你过往法杖的玩家幽灵)，其他玩家端不生成
 give_host_sampo = 其他玩家拾取 Sampo 时，将其转移到房主所在位置

@@ -207,6 +207,7 @@ pvp_wait_on_players = wait on players to finish round to start next round
 
 settings_world_generation = World generation
 duplicate_synced_entities = duplicate synced entities
+duplicate_items_only = only duplicate items, keep a single copy of enemies
 nice_terraforming = fix blackholes/explosions to work in unseen chunks
 disable_kummitus = disable kummitus on non hosts
 give_host_sampo = give host sampo on collection

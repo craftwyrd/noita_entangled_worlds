@@ -46,6 +46,8 @@ pub struct GameSettings {
     pub timed: Option<bool>,
     pub local_health_alternate_dont_run: Option<bool>,
     pub revive_on_drop: Option<bool>,
+    /// Only takes effect while `duplicate` is on.
+    pub duplicate_items_only: Option<bool>,
 }
 
 pub struct DefaultSettings {
@@ -81,6 +83,7 @@ pub struct DefaultSettings {
     pub timed: bool,
     pub local_health_alternate_dont_run: bool,
     pub revive_on_drop: bool,
+    pub duplicate_items_only: bool,
 }
 
 impl Default for DefaultSettings {
@@ -118,6 +121,7 @@ impl Default for DefaultSettings {
             timed: true,
             local_health_alternate_dont_run: false,
             revive_on_drop: false,
+            duplicate_items_only: false,
         }
     }
 }
@@ -417,6 +421,20 @@ impl GameSettings {
                 {
                     game_settings.duplicate = Some(temp)
                 }
+                let duplicate = temp;
+                ui.add_enabled_ui(duplicate, |ui| {
+                    ui.indent("duplicate_items_only", |ui| {
+                        let mut temp = game_settings
+                            .duplicate_items_only
+                            .unwrap_or(def.duplicate_items_only);
+                        if ui
+                            .checkbox(&mut temp, tr("duplicate_items_only"))
+                            .changed()
+                        {
+                            game_settings.duplicate_items_only = Some(temp)
+                        }
+                    });
+                });
             }
             {
                 let mut temp = game_settings

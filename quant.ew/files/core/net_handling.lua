@@ -1,4 +1,5 @@
 local perk_fns = dofile_once("mods/quant.ew/files/core/perk_fns.lua")
+local is_item_path = dofile_once("mods/quant.ew/files/resource/is_item_path.lua")
 
 local net_handling = {
     proxy = {},
@@ -31,6 +32,12 @@ function net_handling.proxy.slow_flag(_, ent, new)
         if EntityGetIsAlive(ent) then
             ewext.track(ent)
         end
+    elseif
+        ctx.proxy_opt.duplicate_items_only
+        and EntityGetIsAlive(ent)
+        and is_item_path(EntityGetFilename(ent))
+    then
+        ewext.track(ent)
     else
         EntityKill(ent)
     end

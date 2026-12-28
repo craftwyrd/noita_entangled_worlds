@@ -225,15 +225,21 @@ function module.on_late_init()
     end
 end
 
--- Runs a wang spawn fn if it wasn't called for these coordinates yet.
-local function run_spawn_fn(file, fn, x, y, w, h, is_open_path)
+-- With items_only set, everything except items is skipped by the spawn fn.
+local function run_spawn_fn(file, fn, x, y, w, h, is_open_path, items_only)
     local is_open_str = "false"
     if is_open_path then
         is_open_str = "true"
     end
 
+    local prelude = ""
+    if items_only then
+        prelude = "dofile_once('mods/quant.ew/files/system/wang_hooks/items_only.lua')\n"
+    end
+
     util.run_in_new_context(
-        "function RegisterSpawnFunction(...) end\n"
+        prelude
+            .. "function RegisterSpawnFunction(...) end\n"
             .. "dofile_once('"
             .. file
             .. "')\n"
@@ -253,13 +259,16 @@ local function run_spawn_fn(file, fn, x, y, w, h, is_open_path)
     )
 end
 
+-- Runs a wang spawn fn if it wasn't called for these coordinates yet.
 local function run_spawn_fn_if_uniq(file, fn, x, y, w, h, is_open_path)
     -- Check if we have been called already.
     -- file shouldn't be significant, as (fn, x, y) seem to be always unique
     async(function()
         local flag = "wspwn_" .. fn .. "_" .. x .. "_" .. y
         if uniq_flags.request_flag(flag) then
-            run_spawn_fn(file, fn, x, y, w, h, is_open_path)
+            run_spawn_fn(file, fn, x, y, w, h, is_open_path, false)
+        elseif ctx.proxy_opt.duplicate_items_only then
+            run_spawn_fn(file, fn, x, y, w, h, is_open_path, true)
         end
     end)
 end

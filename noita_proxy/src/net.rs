@@ -1031,12 +1031,18 @@ impl NetManager {
             settings.home_on_players.unwrap_or(def.home_on_players),
         );
         state.try_ws_write_option("debug", settings.debug_mode.unwrap_or(def.debug_mode));
+        let duplicate = settings.duplicate.unwrap_or(def.duplicate);
+        let duplicate_items_only = duplicate
+            && settings
+                .duplicate_items_only
+                .unwrap_or(def.duplicate_items_only);
         if self.is_host() {
-            self.duplicate.store(
-                settings.duplicate.unwrap_or(def.duplicate),
-                Ordering::Relaxed,
-            );
+            // With duplicate_items_only flags stay unique, and the Lua side spawns
+            // the extra copies of items for peers that didn't get the flag.
+            self.duplicate
+                .store(duplicate && !duplicate_items_only, Ordering::Relaxed);
         }
+        state.try_ws_write_option("duplicate_items_only", duplicate_items_only);
         state.try_ws_write_option(
             "randomize_perks",
             settings.randomize_perks.unwrap_or(def.randomize_perks),
