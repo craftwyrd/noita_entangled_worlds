@@ -1,29 +1,18 @@
-## Noita Entangled Worlds v1.6.8
+## Noita Entangled Worlds v2.0.0（craftwyrd 版）
 
-Supposedly fixes crash-on-start introduced in v1.6.7
+基于官方 [v1.6.8](https://github.com/IntQuant/noita_entangled_worlds/releases/tag/v1.6.8) 的独立版本。
 
-## Accepted pull requests (since v1.6.6)
+## 更新内容
 
-- ci: pin ewext's nightly to 2026-10-02, before native TLS on windows-gnu by @rdeaton in #530
-- Drop explosion budget by @rdeaton in #529
-- Fix for heart tablet making players invisible etc. by @rdeaton in #528
-- Turn the Rust game decode on by default by @rdeaton in #527
-- fix(cli): honor --exe-path before Steam auto-detection by @fisHarly0 in #525
-## Installation
+- 房主设置、语音设置和大厅选项支持中文，并重写了含义不清的中文说明
+- 程序更新和 mod 下载改为使用本仓库的 release
 
+## 安装
 
-Download and unpack `noita_proxy-win.zip` or `noita_proxy-linux.zip`, depending on your OS. After that, launch the proxy.
+下载并解压适合你系统的 `noita_proxy` 压缩包，然后运行程序。mod 会自动下载安装，无需手动下载 `quant.ew.zip`。
 
+首次运行时需要选择 `noita.exe` 的路径。如果使用 Steam 版游戏且 Steam 正在运行，程序会自动找到它。
 
-Proxy is able to download and install the mod automatically. There is no need to download the mod (`quant.ew.zip`) manually.
+## 注意
 
-
-You'll be prompted for a path to `noita.exe` when launching the proxy for the first time.
-It should be detected automatically as long as you use steam version of the game and steam is launched.
-        
-
-## Updating
-
-
-There is a button in bottom-left corner on noita_proxy's main screen that allows to auto-update to a new version when one is available
-
+通过 Steam 联机时，所有玩家的版本必须一致，因此本版本不能与官方版本一起联机。
