@@ -204,9 +204,13 @@ impl Release {
     }
 }
 
+/// Releases of this repository provide both the proxy updates and the mod archive.
+const RELEASES_API_URL: &str =
+    "https://api.github.com/repos/craftwyrd/noita_entangled_worlds/releases";
+
 pub fn get_latest_release(client: &Client) -> Result<Release, ReleasesError> {
     let response = client
-        .get("https://api.github.com/repos/IntQuant/noita_entangled_worlds/releases/latest")
+        .get(format!("{RELEASES_API_URL}/latest"))
         .header("Accept", "application/vnd.github+json")
         .header("X-GitHub-Api-Version", "2022-11-28")
         .header("User-agent", "noita proxy")
@@ -217,10 +221,7 @@ pub fn get_latest_release(client: &Client) -> Result<Release, ReleasesError> {
 }
 
 pub fn get_release_by_tag(client: &Client, tag: Tag) -> Result<Release, ReleasesError> {
-    let url = format!(
-        "https://api.github.com/repos/IntQuant/noita_entangled_worlds/releases/tags/{}",
-        tag.0
-    );
+    let url = format!("{RELEASES_API_URL}/tags/{}", tag.0);
     let response = client
         .get(&url)
         .header("Accept", "application/vnd.github+json")
