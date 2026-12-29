@@ -51,6 +51,8 @@ jobs:
 
   build-proxy-windows:
     name: Build proxy for windows
+    # The proxy archive includes the mod.
+    needs: build-mod
     runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
@@ -62,6 +64,11 @@ jobs:
       - name: Build Windows proxy release
         run: cargo build --release
         working-directory: ./noita_proxy
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: quant.ew.zip
+          path: target
 
       - name: Create archives
         run: python scripts/ci_make_archives.py windows

@@ -17,6 +17,8 @@ if mode == "windows":
     with ZipFile("target/noita_proxy-win.zip", "w") as release:
         release.write("noita_proxy/target/release/noita_proxy.exe", arcname="noita_proxy.exe", compress_type=COMPRESS_TYPE, compresslevel=COMPRESS_LEVEL)
         release.write("redist/steam_api64.dll", arcname="steam_api64.dll", compress_type=COMPRESS_TYPE, compresslevel=COMPRESS_LEVEL)
+        # Built by the "mod" mode; lets the proxy install the mod without downloading it.
+        release.write("target/quant.ew.zip", arcname="quant.ew.zip")
 elif mode == "linux":
     print("Writing linux release...")
 

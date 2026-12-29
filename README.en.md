@@ -45,7 +45,7 @@ See [Releases](https://github.com/craftwyrd/noita_entangled_worlds/releases) for
    | macOS (Apple silicon) | `noita_proxy-macos-arm64.zip` |
    | macOS (Intel) | `noita_proxy-macos-intel.zip` |
 
-2. Unpack it and run `noita_proxy` ("the proxy" below). It downloads and installs the mod automatically, so you don't need to download `quant.ew.zip` yourself.
+2. Unpack it and run `noita_proxy` ("the proxy" below). It installs the mod automatically, so you don't need to download `quant.ew.zip` yourself. The Windows archive includes the mod and installs it without a network connection, so keep the unpacked files in the same folder. On other systems the mod is downloaded.
 3. Start Noita. In the "Mods" menu, enable unsafe mods, then enable the "Quant's Entangled Worlds" mod.
 
 ![Proxy main window](https://github.com/user-attachments/assets/817cd204-1815-4834-803b-58761b21dc51)

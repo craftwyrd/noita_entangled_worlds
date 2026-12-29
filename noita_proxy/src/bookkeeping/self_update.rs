@@ -12,6 +12,7 @@ use tracing::info;
 
 use crate::{
     lang::{tr, tr_a},
+    mod_manager::MOD_ARCHIVE_NAME,
     releases::{Downloader, ReleasesError, Version, get_latest_release},
 };
 
@@ -222,6 +223,11 @@ fn extract_and_remove_zip(zip_file: PathBuf) -> Result<(), ReleasesError> {
     {
         let mut src = zip.by_name(bin_name)?;
         let mut dst = File::create(extract_to)?;
+        io::copy(&mut src, &mut dst)?;
+    }
+    // Installed after the restart. Without it the mod is downloaded instead.
+    if let Ok(mut src) = zip.by_name(MOD_ARCHIVE_NAME) {
+        let mut dst = File::create(MOD_ARCHIVE_NAME)?;
         io::copy(&mut src, &mut dst)?;
     }
     let lib_name = steam_lib_name();

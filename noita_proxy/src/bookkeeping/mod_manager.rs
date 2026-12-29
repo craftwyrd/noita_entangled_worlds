@@ -2,7 +2,7 @@ use std::{
     env::{self, temp_dir},
     error::Error,
     fs::{self, File},
-    io::BufReader,
+    io::{BufReader, Read},
     mem,
     path::{Path, PathBuf},
     time::Duration,
@@ -24,6 +24,9 @@ use crate::{
 };
 
 use crate::cli::Args;
+
+/// Name of the mod archive, both as a release asset and next to the proxy executable.
+pub const MOD_ARCHIVE_NAME: &str = "quant.ew.zip";
 
 #[derive(Default)]
 enum State {
@@ -160,6 +163,15 @@ impl Modmanager {
                 ui.label(mod_path.display().to_string());
                 ui.horizontal(|ui| {
                     if ui.button(tr("button_confirm")).clicked() {
+                        if let Some(archive) = bundled_mod_archive() {
+                            info!("Installing the bundled mod: {}", archive.display());
+                            let directory = mod_path.clone();
+                            let promise = Promise::spawn_thread("unpack", move || {
+                                replace_mod(&archive, &directory)
+                            });
+                            self.state = State::UnpackMod(promise);
+                            return;
+                        }
                         let download_path = temp_dir().join("ewproxymod.zip");
                         let tag = Version::current().into();
                         let promise = Promise::spawn_thread("release-request", move || {
@@ -200,11 +212,9 @@ impl Modmanager {
                                             Promise::spawn_thread("unpack", move || {
                                                 // Only now, so that a failed download
                                                 // leaves the current mod in place.
-                                                // Make sure we are deleting the right thing
-                                                assert!(directory.ends_with("quant.ew"));
-                                                fs::remove_dir_all(&directory).ok();
-                                                info!("Current mod deleted");
-                                                extract_and_remove_zip(&path, &directory)
+                                                replace_mod(&path, &directory)?;
+                                                fs::remove_file(&path).ok();
+                                                Ok(())
                                             });
                                         info!("Switching to UnpackMod state");
                                         self.state = State::UnpackMod(promise);
@@ -373,7 +383,7 @@ fn mod_downloader_for(
         })
         .and_then(|asset_list| {
             asset_list
-                .find_by_name("quant.ew.zip")
+                .find_by_name(MOD_ARCHIVE_NAME)
                 .cloned()
                 .wrap_err("while finding asset by name")
         })
@@ -385,10 +395,30 @@ fn mod_downloader_for(
         .wrap_err("Failed to download mod")
 }
 
-fn extract_and_remove_zip(zip_file: &Path, extract_to: &Path) -> Result<(), ReleasesError> {
-    extract_zip(zip_file, extract_to)?;
-    fs::remove_file(zip_file).ok();
-    Ok(())
+/// The mod archive shipped next to the proxy executable, if it is of the same version as the proxy.
+fn bundled_mod_archive() -> Option<PathBuf> {
+    let path = env::current_exe().ok()?.with_file_name(MOD_ARCHIVE_NAME);
+    let version = archive_mod_version(&path);
+    info!("Bundled mod version: {:?}", version);
+    (version == Some(Version::current())).then_some(path)
+}
+
+fn archive_mod_version(archive: &Path) -> Option<Version> {
+    let mut zip = zip::ZipArchive::new(File::open(archive).ok()?).ok()?;
+    let mut version = String::new();
+    zip.by_name("files/version.lua")
+        .ok()?
+        .read_to_string(&mut version)
+        .ok()?;
+    Version::parse_from_mod(&version)
+}
+
+fn replace_mod(archive: &Path, directory: &Path) -> Result<(), ReleasesError> {
+    // Make sure we are deleting the right thing
+    assert!(directory.ends_with("quant.ew"));
+    fs::remove_dir_all(directory).ok();
+    info!("Current mod deleted");
+    extract_zip(archive, directory)
 }
 
 fn extract_zip(zip_file: &Path, extract_to: &Path) -> Result<(), eyre::Error> {
@@ -509,4 +539,38 @@ fn enable_mod(saves_path: &Path) -> Result<(), Box<dyn Error>> {
     let xml = quick_xml::se::to_string(&data)?;
     fs::write(&mod_config_path, xml)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Write;
+
+    use super::*;
+
+    #[test]
+    fn installs_mod_from_archive() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/mod_manager_test");
+        fs::remove_dir_all(&dir).ok();
+        let mod_dir = dir.join("quant.ew");
+        fs::create_dir_all(&mod_dir).unwrap();
+        fs::write(mod_dir.join("stale.lua"), "").unwrap();
+
+        let archive = dir.join(MOD_ARCHIVE_NAME);
+        assert_eq!(archive_mod_version(&archive), None);
+
+        let mut zip = zip::ZipWriter::new(File::create(&archive).unwrap());
+        zip.start_file(
+            "files/version.lua",
+            zip::write::SimpleFileOptions::default(),
+        )
+        .unwrap();
+        write!(zip, "return \"{}\"", env!("CARGO_PKG_VERSION")).unwrap();
+        zip.finish().unwrap();
+        assert_eq!(archive_mod_version(&archive), Some(Version::current()));
+
+        replace_mod(&archive, &mod_dir).unwrap();
+        assert!(!mod_dir.join("stale.lua").exists());
+        assert!(is_mod_ok(&mod_dir).unwrap());
+        assert!(archive.exists());
+    }
 }

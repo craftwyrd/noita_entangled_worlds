@@ -45,7 +45,7 @@ Noita Entangled Worlds 是 Noita 的在线联机合作 mod，让你和朋友在�
    | macOS（Apple 芯片） | `noita_proxy-macos-arm64.zip` |
    | macOS（Intel） | `noita_proxy-macos-intel.zip` |
 
-2. 解压并运行 `noita_proxy`（下文称"代理"）。它会自动下载并安装 mod，无需手动下载 `quant.ew.zip`。
+2. 解压并运行 `noita_proxy`（下文称"代理"）。它会自动安装 mod，无需手动下载 `quant.ew.zip`。Windows 压缩包自带 mod，安装时不需要联网，请把压缩包里的文件解压到同一个文件夹；其他系统会自动下载。
 3. 启动 Noita，在"Mods"菜单中先允许不安全的 mod，再启用"Quant's Entangled Worlds"。
 
 ![代理主界面](https://github.com/user-attachments/assets/817cd204-1815-4834-803b-58761b21dc51)
