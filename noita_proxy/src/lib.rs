@@ -30,6 +30,7 @@ mod game_map;
 mod game_settings;
 mod perks;
 mod player_settings;
+mod save_manager;
 
 mod cli;
 

@@ -119,12 +119,59 @@ world-sync-is-pixel-sync-note = Note: World sync refers to the part that syncs p
 Higher-values-result-in-less-performance-impact = Higher values result in less performance impact.
 World-will-be-synced-every-this-many-frames = World will be synced every this many frames.
 
-## Savestate
+## Saves
 
-New-game = New game
-Continue = Continue
-savestate_desc = Savestate from a previous run has been detected. Do you wish to continue that run, or to start a new game (and reset the savestate)?
-An-in-progress-run-has-been-detected = An in-progress run has been detected.
+saves_title = Saves
+saves_current = Current save:
+saves_none = No run in progress
+saves_not_found = Could not find Noita's save directory. Start the game once, then restart the proxy.
+saves_backup_now = Back up now
+saves_open = Open saves
+saves_empty = No saves yet. Use "Back up now" to keep your current progress.
+saves_auto_desc = Automatic backups are made before the game starts and after it closes. The last 10 automatic and the last 10 timed backups of each run are kept, renamed ones forever.
+saves_kind_manual = Manual
+saves_kind_stored = Stored on switch
+saves_kind_auto = Automatic
+saves_kind_timed = Timed
+saves_timed = Back up while playing, every
+saves_timed_minutes = minutes
+saves_has_world = Includes the multiplayer world
+saves_run_started = Started { $time }
+saves_run_unknown = Unknown start time
+saves_run_current = Current
+saves_run_backups = Backups: { $count }
+saves_last_backup = Last backup: { $time }
+saves_back = Back
+saves_load = Load
+saves_load_desc = Switch to this save. The current one is stored here first.
+saves_loaded = Loaded.
+saves_loaded_autosave = Loaded. The game will ask whether to restore the autosave, choose to restore it.
+saves_open_folder = Open folder
+saves_delete_run = Delete run
+saves_delete_run_desc = Deletes all backups of this run. The current save in the game isn't affected.
+saves_delete_run_confirm = Confirm deleting all backups ({ $count })
+saves_rename = Rename
+saves_delete = Delete
+saves_delete_confirm = Confirm deletion
+saves_cancel = Cancel
+saves_close_game_first = Close Noita first.
+saves_working = Processing saves…
+saves_error = Save operation failed: { $error }
+saves_tag_host = Multiplayer (host)
+saves_tag_coop = Multiplayer
+saves_tag_solo = Singleplayer
+saves_playtime = Time { $time }
+saves_seed = Seed { $seed }
+saves_just_now = Just now
+saves_minutes_ago = { $count } min ago
+saves_hours_ago = { $count } h ago
+saves_days_ago = { $count } d ago
+saves_hint_continue = You have a save of this run, choose "Continue" in the game.
+saves_hint_restore = You have a save of this run. The game will ask whether to restore the autosave, choose to restore it.
+saves_hint_new_game = You don't have a save of this run yet, choose "New Game" in the game.
+saves_hint_will_store = Your current save is from a different run. It will be moved to your saves when the game starts.
+version_unknown = unknown (older version)
+version_player_rejected = { $name } was removed because of a different version: they have { $remote_version }, you have { $current_version }.
 
 ## Player appearance
 

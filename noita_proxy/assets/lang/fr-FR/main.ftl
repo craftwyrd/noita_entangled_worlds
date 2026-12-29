@@ -114,13 +114,6 @@ world-sync-is-pixel-sync-note = Note: Synchronisation du monde signifie la synch
 Higher-values-result-in-less-performance-impact = Des valeurs plus élevées engendreront une baisse de performance.
 World-will-be-synced-every-this-many-frames = Le monde sera synchronisé toutes les tant de frames.
 
-## Savestate
-
-New-game = Nouvelle partie
-Continue = Continuer
-savestate_desc = Sauvegarde d'une partie précédente a été trouvé. Voulez-vous continuer cette partie, ou commencer une nouvelle partie (et réinitialiser la sauvegarde)?
-An-in-progress-run-has-been-detected = Une partie en cours a été trouvé.
-
 ## Player appearance
 
 Gem = Gemme

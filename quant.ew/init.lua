@@ -203,6 +203,9 @@ function OnProjectileFired(
     multicast_index,
     unknown3
 )
+    if ctx.wrong_run then
+        return
+    end
     ctx.hook.on_projectile_fired(
         shooter_id,
         projectile_id,
@@ -399,11 +402,61 @@ function OnPausedChanged(paused, is_wand_pickup)
     end
 end
 
+-- Whether the world that was loaded is of the run in our lobby. If it was continued from another
+-- save, syncing it would break the world for everyone.
+local function is_right_run()
+    local expected = ctx.proxy_opt.run_id
+    if expected == nil then
+        return true
+    end
+    local actual = GlobalsGetValue("ew_run_id", "")
+    if actual ~= "" then
+        return actual == expected
+    end
+    local is_new = GameGetFrameNum() <= 1
+    -- Multiplayer run saved before runs had ids.
+    local is_adopted = ctx.proxy_opt.adopt_untagged_run and GlobalsGetValue("ew_player_count", "") ~= ""
+    if is_new or is_adopted then
+        GlobalsSetValue("ew_run_id", expected)
+        return true
+    end
+    return false
+end
+
+local wrong_run_gui
+
+local function wrong_run_update()
+    -- Otherwise the proxy can't send anything.
+    while ewext.netmanager_recv() ~= nil do
+    end
+    ewext.netmanager_flush()
+
+    wrong_run_gui = wrong_run_gui or GuiCreate()
+    GuiStartFrame(wrong_run_gui)
+    GuiZSet(wrong_run_gui, -100)
+    local width, height = GuiGetScreenDimensions(wrong_run_gui)
+    for i, key in ipairs({ "$entangled_wrong_run_1", "$entangled_wrong_run_2" }) do
+        local text = GameTextGetTranslatedOrNot(key)
+        local text_width = GuiGetTextDimensions(wrong_run_gui, text)
+        local x, y = (width - text_width) / 2, height * 0.3 + i * 14
+        GuiZSetForNextWidget(wrong_run_gui, -99)
+        GuiColorSetForNextWidget(wrong_run_gui, 0, 0, 0, 1)
+        GuiText(wrong_run_gui, x + 1, y + 1, text)
+        GuiColorSetForNextWidget(wrong_run_gui, 1, 0.4, 0.3, 1)
+        GuiText(wrong_run_gui, x, y, text)
+    end
+end
+
 function OnWorldInitialized() -- This is called once the game world is initialized. Doesn't ensure any world chunks actually exist. Use OnPlayerSpawned to ensure the chunks around player have been loaded or created.
     if ctx.is_host then
         GameAddFlagRun("ew_flag_this_is_host")
     else
         GameRemoveFlagRun("ew_flag_this_is_host")
+    end
+    if not net.connect_failed and not is_right_run() then
+        print("This save is from a different run")
+        ctx.wrong_run = true
+        return
     end
     ctx.hook.on_world_initialized()
 end
@@ -414,6 +467,9 @@ local last_flex
 
 function OnPlayerSpawned(player_entity) -- This runs when player entity has been created
     print("Initial player entity: " .. player_entity)
+    if ctx.wrong_run then
+        return
+    end
     if ctx.proxy_opt.home_on_players then
         EntityAddTag(player_entity, "homing_target")
     end
@@ -618,6 +674,10 @@ function OnWorldPreUpdate() -- This is called every time the game is about to st
         end
         return
     end
+    if ctx.wrong_run then
+        util.tpcall(wrong_run_update)
+        return
+    end
     util.tpcall(on_world_pre_update_inner)
     --[[if InputIsKeyJustDown(11) then
         local x, y = EntityGetTransform(ctx.my_player.entity)
@@ -661,7 +721,7 @@ local function on_world_post_update_inner()
 end
 
 function OnWorldPostUpdate() -- This is called every time the game has finished updating the world
-    if net.connect_failed then
+    if net.connect_failed or ctx.wrong_run then
         return
     end
     util.tpcall(on_world_post_update_inner)
@@ -725,6 +785,9 @@ function OnModPostInit()
 end
 
 function OnPlayerDied(player_entity)
+    if ctx.wrong_run then
+        return
+    end
     ctx.hook.on_player_died(player_entity)
     print("player died")
 end

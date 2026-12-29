@@ -73,6 +73,10 @@ quant.ew (Lua) <-Lua C API-> ewext (DLL) <-本机 TCP-> noita_proxy <-Steam / ta
 
 消息和存档用 bitcode 编码，格式不自描述，枚举按变体的位置编码：`EntityUpdate` 等枚举的新变体只能加在末尾。改动 `shared` 后，ewext 和代理都要重新编译。改动存档结构时，注意 `bookkeeping/save_state.rs` 中靠更换 run info 文件名来作废旧存档的机制。
 
+### 每局编号与存档库
+
+每局有一个随机编号（`save_state.rs` 的 `RunId`），随 `GameSettings` 发给客机，由 `quant.ew/init.lua` 写入 Noita 全局变量 `ew_run_id`。`bookkeeping/save_library.rs` 在启动游戏前比对编号，换出不属于这一局的存档；Lua 端加载世界时再查一次，不符则停止同步。界面在 `save_manager.rs`。
+
 ### Lua 系统
 
 每个功能是 `quant.ew/files/system/<name>/<name>.lua`，返回一个 `module` 表，其中 `on_` 开头的函数自动注册为钩子（列表见 `docs/hooks.md`）。新系统要在 `init.lua` 的 `load_modules()` 中用 `ctx.load_system` 加载，部分系统只在特定 `game_mode` 或选项下加载。

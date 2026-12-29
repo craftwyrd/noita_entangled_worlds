@@ -49,6 +49,7 @@ use crate::{
     parse_connect_addr,
     paths::{self, Paths},
     player_cosmetics::{PlayerPngDesc, display_player_skin},
+    save_manager::{JobDone, SaveManager, TimedBackupSettings},
     steam_helper,
     util::steam_helper::LobbyExtraData,
 };
@@ -71,7 +72,6 @@ enum AppState {
     },
     SelfUpdate,
     LangPick,
-    AskSavestateReset,
     GogModeIssue(LobbyCode),
 }
 
@@ -108,6 +108,7 @@ pub struct AppSavedState {
     pub random_ports: bool,
     pub public_lobby: bool,
     pub allow_friends: bool,
+    pub timed_backup: TimedBackupSettings,
 }
 
 impl Default for AppSavedState {
@@ -126,6 +127,7 @@ impl Default for AppSavedState {
             random_ports: false,
             public_lobby: false,
             allow_friends: true,
+            timed_backup: TimedBackupSettings::default(),
         }
     }
 }
@@ -160,10 +162,13 @@ pub struct App {
     proxylog: String,
     clipboard: Option<Clipboard>,
     paths: Paths,
+    saves: SaveManager,
+    is_hosting_on_steam: bool,
 }
 
 impl Drop for App {
     fn drop(&mut self) {
+        self.saves.finish();
         self.set_settings()
     }
 }
@@ -271,6 +276,8 @@ impl App {
             proxylog: String::new(),
             clipboard: Clipboard::new().ok(),
             paths,
+            saves: SaveManager::new(),
+            is_hosting_on_steam: false,
         };
 
         if let Some(connect_to) = me.args.auto_connect_to {
@@ -359,6 +366,23 @@ impl App {
         self.can_start_automatically = true;
     }
 
+    /// The run in the game is continued if it was hosted by us, otherwise a new one is started.
+    fn prepare_host(&mut self, ctx: &Context, is_steam: bool) {
+        self.is_hosting_on_steam = is_steam;
+        // Otherwise it's continued in `update_saves`.
+        if !self.saves.prepare_host(ctx) {
+            self.start_host();
+        }
+    }
+
+    fn start_host(&mut self) {
+        if self.is_hosting_on_steam {
+            self.start_steam_host();
+        } else {
+            self.start_server();
+        }
+    }
+
     fn start_server(&mut self) {
         let bind_addr = SocketAddr::new("::".parse().unwrap(), self.app_saved_state.host_port);
         let peer = match Peer::host(bind_addr, None) {
@@ -381,6 +405,7 @@ impl App {
         let run_info: Option<RunInfo> = self.run_save_state.load();
         let mut settings = netman.settings.lock().unwrap();
         *settings = self.app_saved_state.game_settings.clone();
+        let is_saved_run = run_info.is_some();
         // The saved world only makes sense with the seed it was generated from.
         if let Some(info) = run_info {
             settings.seed = info.seed;
@@ -391,6 +416,7 @@ impl App {
         } else {
             info!("Using constant seed: {}", settings.seed);
         }
+        netman.set_run_id(&mut settings, is_saved_run);
         settings.progress =
             mod_manager::get_progress(self.paths.noita_save.as_deref()).unwrap_or_default();
         *netman.pending_settings.lock().unwrap() = settings.clone();
@@ -525,8 +551,8 @@ impl App {
                 |ui| {
                     filled_group(ui, |ui| {
                         ui.set_min_size(ui.available_size());
-                        // heading_with_underline(ui, tr("Info"));
-                        // ui.label(tr("info_stress_tests"));
+                        heading_with_underline(ui, tr("saves_title"));
+                        self.saves.show_panel(ui);
                     });
                 },
             );
@@ -583,6 +609,9 @@ impl App {
                 |ui| {
                     filled_group(ui, |ui| {
                         ui.set_min_size(ui.available_size());
+                        if self.saves.is_busy() {
+                            ui.disable();
+                        }
 
                         self.panel_connect_by_steam(ui);
                     });
@@ -596,6 +625,9 @@ impl App {
                 |ui| {
                     filled_group(ui, |ui| {
                         ui.set_min_size(ui.available_size());
+                        if self.saves.is_busy() {
+                            ui.disable();
+                        }
 
                         self.panel_connect_by_ip(ui);
                     });
@@ -604,6 +636,8 @@ impl App {
         });
 
         self.qq_group_window(ctx);
+        self.saves
+            .show_window(ctx, &mut self.app_saved_state.timed_backup);
 
         if self.show_lobby_list {
             let mut connect_to = None;
@@ -754,7 +788,7 @@ impl App {
             Ok(_) => {
                 if ui.button(tr("connect_steam_create")).clicked() {
                     self.set_settings();
-                    self.start_steam_host();
+                    self.prepare_host(ui.ctx(), true);
                 }
                 ui.checkbox(
                     &mut self.app_saved_state.public_lobby,
@@ -802,7 +836,7 @@ impl App {
         ui.horizontal(|ui| {
             if ui.button(tr("ip_host")).clicked() {
                 self.set_settings();
-                self.start_server();
+                self.prepare_host(ui.ctx(), false);
             }
             ui.label(tr("ip_host_port"));
             ui.add(egui::DragValue::new(&mut self.app_saved_state.host_port).range(1..=u16::MAX));
@@ -934,11 +968,46 @@ impl App {
     }
 
     fn switch_to_connect(&mut self) {
-        self.state = if self.run_save_state.has_savestate() {
-            AppState::AskSavestateReset
-        } else {
-            AppState::Connect
+        self.state = AppState::Connect;
+    }
+
+    fn update_saves(&mut self, ctx: &Context) {
+        if matches!(
+            self.state,
+            AppState::Connect | AppState::ConnectedLobby { .. }
+        ) {
+            self.saves.set_paths(
+                self.paths.noita_save.clone(),
+                self.paths.proxy_save_state().clone(),
+            );
+        }
+        let save_host_side = match &self.state {
+            AppState::ConnectedLobby { netman, .. } => Some(netman.save_requested.clone()),
+            _ => None,
         };
+        let timed_backup = &self.app_saved_state.timed_backup;
+        match self.saves.update(ctx, save_host_side, timed_backup) {
+            Some(JobDone::ReadyToLaunch) => {
+                if let AppState::ConnectedLobby {
+                    netman,
+                    noita_launcher,
+                } = &mut self.state
+                {
+                    start_game(noita_launcher, netman);
+                }
+            }
+            Some(JobDone::ReadyToHost { keep_run }) => {
+                if !keep_run {
+                    self.run_save_state.reset();
+                }
+                self.start_host();
+            }
+            Some(JobDone::Loaded) => {
+                self.run_save_state = SaveState::new(self.paths.proxy_save_state());
+                self.saves.show_loaded_message();
+            }
+            Some(JobDone::BackedUpRunningGame | JobDone::Other) | None => {}
+        }
     }
 
     fn show_lobby(&mut self, ctx: &Context) {
@@ -1023,6 +1092,7 @@ impl App {
                     old_settings.progress.clear();
                     old_settings.seed = new_settings.seed;
                     old_settings.world_num = new_settings.world_num;
+                    old_settings.run_id.clear();
                     netman
                         .dirty
                         .store(old_settings != new_settings, Ordering::Relaxed)
@@ -1098,15 +1168,22 @@ impl App {
                     ui.add_space(15.0);
                     if accept_local && !local_connected {
                         match noita_launcher.launch_token() {
-                            LaunchTokenResult::Ok(mut token) => {
+                            LaunchTokenResult::Ok(_) => {
+                                let (run_id, adopt_untagged) = netman.run_id();
+                                self.saves.show_launch_hint(ui, &run_id, adopt_untagged);
+                                self.saves.show_status(ui);
                                 let start_auto = self.can_start_automatically
                                     && self.app_saved_state.start_game_automatically;
-                                if start_auto || ui.button(tr("launcher_start_game")).clicked() {
-                                    info!("Starting the game now");
-                                    token.start_game(
-                                        netman.actual_noita_port.load(Ordering::Relaxed),
-                                    );
+                                let button = ui.add_enabled(
+                                    !self.saves.is_busy(),
+                                    Button::new(tr("launcher_start_game")),
+                                );
+                                let start_auto = start_auto && !self.saves.is_busy();
+                                if start_auto || button.clicked() {
                                     self.can_start_automatically = false;
+                                    if !self.saves.prepare_launch(ctx, run_id, adopt_untagged) {
+                                        start_game(noita_launcher, netman);
+                                    }
                                 }
                             }
                             LaunchTokenResult::AlreadyStarted => {
@@ -1120,6 +1197,9 @@ impl App {
                         }
                     } else {
                         ui.label(tr("launcher_only_when_awaiting"));
+                    }
+                    for notice in netman.notices.lock().unwrap().iter() {
+                        ui.colored_label(Color32::LIGHT_RED, notice);
                     }
                     if netman.peer.is_host() {
                         ui.add_space(15.0);
@@ -1291,7 +1371,14 @@ impl App {
             }
         }
         if goto_menu {
+            let mut reason = None;
+            if let AppState::ConnectedLobby { netman, .. } = &self.state {
+                reason = netman.leave_reason.lock().unwrap().take();
+            }
             self.state = AppState::Connect;
+            if let Some(reason) = reason {
+                self.notify_error(reason);
+            }
         }
     }
 }
@@ -1299,6 +1386,7 @@ impl App {
 impl eframe::App for App {
     fn update(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
         ctx.request_repaint_after(Duration::from_millis(500));
+        self.update_saves(ctx);
         match &mut self.state {
             AppState::Connect => {
                 self.connect_screen(ctx);
@@ -1397,23 +1485,6 @@ impl eframe::App for App {
                         }
                     });
             }
-            AppState::AskSavestateReset => {
-                Window::new(tr("An-in-progress-run-has-been-detected"))
-                    .auto_sized()
-                    .anchor(Align2::CENTER_CENTER, [0.0, 0.0])
-                    .show(ctx, |ui| {
-                        ui.label(tr("savestate_desc"));
-                        ui.horizontal(|ui| {
-                            if ui.button(tr("Continue")).clicked() {
-                                self.state = AppState::Connect;
-                            }
-                            if ui.button(tr("New-game")).clicked() {
-                                self.state = AppState::Connect;
-                                self.run_save_state.reset();
-                            }
-                        });
-                    });
-            }
             AppState::TangledConnecting { peer } => {
                 egui::CentralPanel::default().show(ctx, |ui| {
                     ui.label(tr("ip_wait_for_connection"));
@@ -1462,6 +1533,13 @@ impl eframe::App for App {
     }
     fn on_exit(&mut self, _: Option<&eframe::glow::Context>) {
         self.set_settings()
+    }
+}
+
+fn start_game(launcher: &mut NoitaLauncher, netman: &NetManager) {
+    if let LaunchTokenResult::Ok(mut token) = launcher.launch_token() {
+        info!("Starting the game now");
+        token.start_game(netman.actual_noita_port.load(Ordering::Relaxed));
     }
 }
 

@@ -119,12 +119,59 @@ world-sync-is-pixel-sync-note = 注意：世界同步指的是同步世界中的
 Higher-values-result-in-less-performance-impact = 值越高，对性能影响越小。
 World-will-be-synced-every-this-many-frames = 世界将每隔这么多帧同步一次。
 
-## Savestate
+## Saves
 
-New-game = 新游戏
-Continue = 继续游戏
-savestate_desc = 检测到上一次的存档。你想要继续启动该存档，还是开始新游戏(并重置存档)？
-An-in-progress-run-has-been-detected = 检测到正在运行的存档。
+saves_title = 存档库
+saves_current = 当前存档：
+saves_none = 没有进行中的游戏
+saves_not_found = 没有找到 Noita 的存档目录。启动过一次游戏后再重启本软件。
+saves_backup_now = 立即备份
+saves_open = 打开存档库
+saves_empty = 还没有存档。点"立即备份"可以保存当前进度。
+saves_auto_desc = 启动游戏前和关闭游戏后会自动备份。自动备份和定时备份每局各留最近 10 份，改名后会一直保留。
+saves_kind_manual = 手动备份
+saves_kind_stored = 切换时存入
+saves_kind_auto = 自动备份
+saves_kind_timed = 定时备份
+saves_timed = 游戏中定时备份，每隔
+saves_timed_minutes = 分钟一次
+saves_has_world = 含联机世界
+saves_run_started = { $time } 开局
+saves_run_unknown = 开局时间未知
+saves_run_current = 当前
+saves_run_backups = { $count } 份备份
+saves_last_backup = 最近备份：{ $time }
+saves_back = 返回
+saves_load = 加载
+saves_load_desc = 换成这个存档。当前存档会先收进存档库。
+saves_loaded = 已加载。
+saves_loaded_autosave = 已加载。启动游戏后会问是否恢复自动存档，请点"恢复"。
+saves_open_folder = 打开文件夹
+saves_delete_run = 删除整局
+saves_delete_run_desc = 删除这一局的所有备份，不影响游戏里的当前存档。
+saves_delete_run_confirm = 确认删除 { $count } 份备份
+saves_rename = 改名
+saves_delete = 删除
+saves_delete_confirm = 确认删除
+saves_cancel = 取消
+saves_close_game_first = 请先关闭 Noita。
+saves_working = 正在处理存档…
+saves_error = 存档操作失败：{ $error }
+saves_tag_host = 联机·房主
+saves_tag_coop = 联机
+saves_tag_solo = 单人
+saves_playtime = 时长 { $time }
+saves_seed = 种子 { $seed }
+saves_just_now = 刚刚
+saves_minutes_ago = { $count } 分钟前
+saves_hours_ago = { $count } 小时前
+saves_days_ago = { $count } 天前
+saves_hint_continue = 你有这一局的存档，进游戏后点"继续"。
+saves_hint_restore = 你有这一局的存档，进游戏后会问是否恢复自动存档，请点"恢复"。
+saves_hint_new_game = 你还没有这一局的存档，进游戏后点"新游戏"。
+saves_hint_will_store = 当前存档不属于这一局，启动时会先收进存档库。
+version_unknown = 未知(旧版本)
+version_player_rejected = { $name } 的版本不符，已移出房间：对方是 { $remote_version }，你是 { $current_version }。
 
 ## Player appearance
 

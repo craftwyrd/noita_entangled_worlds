@@ -17,6 +17,7 @@ ctx.init = function()
     ctx.my_id = nil
     ctx.players = {}
     ctx.run_ended = false
+    ctx.wrong_run = false
     ctx.player_data_by_local_entity = {}
     ctx.item_prevent_localize = {}
     ctx.events = {}

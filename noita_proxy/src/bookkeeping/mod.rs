@@ -2,6 +2,7 @@
 pub mod mod_manager;
 pub mod noita_launcher;
 pub mod releases;
+pub(crate) mod save_library;
 pub mod save_paths;
 pub mod save_state;
 pub mod self_restart;

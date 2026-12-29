@@ -114,13 +114,6 @@ world-sync-is-pixel-sync-note = 참고: 월드 동기화는 월드의 픽셀(물
 Higher-values-result-in-less-performance-impact = 값이 높아질수록 성능에 영향을 줍니다.
 World-will-be-synced-every-this-many-frames = 월드가 매 이 프레임마다 동기화됩니다.
 
-## Savestate
-
-New-game = 새 게임
-Continue = 계속하기
-savestate_desc = 진행중이던 런의 저장 파일을 감지했습니다. 그 런을 계속하시겠습니까, 아니면 새 게임을 시작해 저장 파일을 초기화하시겠습니까?
-An-in-progress-run-has-been-detected = 진행중인 런이 감지되었습니다.
-
 ## Player appearance
 
 Gem = 보석

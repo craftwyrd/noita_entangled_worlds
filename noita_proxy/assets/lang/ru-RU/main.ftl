@@ -111,13 +111,6 @@ world-sync-is-pixel-sync-note = Примечание: Синхронизация
 Higher-values-result-in-less-performance-impact = Чем выше значения, тем меньше влияние на производительность
 World-will-be-synced-every-this-many-frames = Мир будет синхронизироваться каждый раз через указанное количество кадров
 
-## Savestate
-
-New-game = Начать новую
-Continue = Продолжить игру
-savestate_desc = Хотите продолжить игру или начать новую (и сбросить сохранение)?
-An-in-progress-run-has-been-detected = Была обнаружена незавершённая игра
-
 ## Player appearance
 
 Shift-hue = Смещение тона

@@ -114,13 +114,6 @@ world-sync-is-pixel-sync-note = Hinweis: World-Sync synchronisiert die Pixel (Ma
 Higher-values-result-in-less-performance-impact = Höhere Werte verringern die Leistungsbelastung.
 World-will-be-synced-every-this-many-frames = Welt wird alle x Frames synchronisiert.
 
-## Savestate
-
-New-game = Neues Spiel
-Continue = Fortfahren
-savestate_desc = Ein Speicherstand von einem vorherigen Durchlauf wurde erkannt. Möchten Sie diesen fortsetzen oder ein neues Spiel starten (und den Speicherstand zurücksetzen)?
-An-in-progress-run-has-been-detected = Ein laufendes Spiel wurde erkannt.
-
 ## Player appearance
 
 Gem = Edelstein

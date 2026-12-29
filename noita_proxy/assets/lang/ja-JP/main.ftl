@@ -103,13 +103,6 @@ world-sync-is-pixel-sync-note = Note: World sync refers to the part that syncs p
 Higher-values-result-in-less-performance-impact = Higher values result in less performance impact.
 World-will-be-synced-every-this-many-frames = World will be synced every this many frames.
 
-## Savestate
-
-New-game = New game
-Continue = Continue
-savestate_desc = Savestate from a previous run has been detected. Do you wish to continue that run, or to start a new game (and reset the savestate)?
-An-in-progress-run-has-been-detected = An in-progress run has been detected.
-
 ## Player appearance
 
 Gem = Gem

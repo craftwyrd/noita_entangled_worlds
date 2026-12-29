@@ -107,7 +107,7 @@ You can use Steam networking without the Steam version of the game (for example,
 
 ### Via IP
 
-The host creates a server in the IP section of the proxy, and the other players connect using the host's IP and port. The default port is 5123 (UDP), it can be changed next to "Create a server".
+The host creates a server in the IP section of the proxy, and the other players connect using the host's IP and port. The default port is 5123 (UDP), it can be changed next to "Create a server". Everyone needs the same version of the proxy.
 
 ### Via the command line
 
@@ -123,7 +123,20 @@ noita_proxy --lobby <IP>:<port>    # connect to an IP server
 - **New Game**: you're joining a multiplayer run you haven't joined before.
 - **Continue**: you're reconnecting to a multiplayer run that you've joined before and that hasn't ended yet.
 
-Don't use the same save file for both multiplayer and singleplayer.
+Start the game with "Start noita" in the proxy. It tells you which one to choose and gets your save ready: a save from a different run is moved to your saves first, so the main menu doesn't offer "Continue", and your save of this run is put back automatically.
+
+When the host creates a lobby, the previous run is continued if it's the current save in Noita, otherwise a new one is started. To continue a different run, load it from your saves first.
+
+### Saves
+
+Open them in the bottom right corner of the proxy's main screen. They are grouped by run. Click a run to see its backups from different times, and load, rename or delete them. You can also delete the whole run.
+
+- Backups are made automatically before the game starts and after it closes. The last 10 of each run are kept. Renamed ones are never removed automatically.
+- While playing, a backup is made every 10 minutes by default, and another 10 of these are kept for each run. Load one to continue after dying: the game then asks whether to restore the autosave, choose to restore it. In multiplayer, every player has to load their own backup. The interval and the switch are in the saves window. Backups follow Noita's own autosave (about every 3 minutes), so they can be slightly late.
+- Loading a save stores the current one first. Close Noita before that.
+- The host's backups include the multiplayer world. After loading one, create a lobby again to continue that run.
+- Only the run itself is affected, not your unlocks and stats.
+- Backups are in the `save_library` folder in the proxy's directory, click "Open folder" to see them. If you move the proxy, move this folder with it.
 
 ## Global perks
 

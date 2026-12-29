@@ -48,6 +48,8 @@ pub struct GameSettings {
     pub revive_on_drop: Option<bool>,
     /// Only takes effect while `duplicate` is on.
     pub duplicate_items_only: Option<bool>,
+    /// See `RunId`. Only set in the settings of a lobby, never in the saved ones.
+    pub run_id: String,
 }
 
 pub struct DefaultSettings {

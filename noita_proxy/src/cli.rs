@@ -232,12 +232,14 @@ pub fn host_cli(bind_addr: Option<SocketAddr>, args: Args) {
     // The saved world only makes sense with the seed it was generated from.
     let run_info: Option<RunInfo> = netmaninit.save_state.load();
     let mut game_settings = game_settings;
+    let is_saved_run = run_info.is_some();
     if let Some(info) = run_info {
         game_settings.seed = info.seed;
     } else if !game_settings.use_constant_seed {
         game_settings.seed = rand::random();
     }
     let netman = NetManager::new(variant, netmaninit, audio);
+    netman.set_run_id(&mut game_settings, is_saved_run);
     *netman.pending_settings.lock().unwrap() = game_settings.clone();
     *netman.settings.lock().unwrap() = game_settings;
     // The run is saved once the net loop ends.

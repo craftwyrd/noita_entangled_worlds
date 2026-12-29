@@ -34,10 +34,14 @@ use crate::net::world::world_model::chunk::{Pixel, PixelFlags};
 use crate::net::world::world_model::{ChunkCoord, ChunkData};
 use crate::paths::Paths;
 use crate::player_cosmetics::{PlayerPngDesc, create_player_png, get_player_skin};
+use crate::lang::{tr, tr_a};
 use crate::steam_helper::LobbyExtraData;
 use crate::{
     AudioSettings, DefaultSettings, GameSettings,
-    bookkeeping::save_state::{SaveState, SaveStateEntry},
+    bookkeeping::{
+        releases::Version,
+        save_state::{RunId, SaveState, SaveStateEntry},
+    },
     game_settings::{GameMode, LocalHealthMode},
 };
 use shared::des::ProxyToDes;
@@ -88,6 +92,9 @@ impl SaveStateEntry for RunInfo {
 /// How often the host saves the run while it is still going.
 const SAVE_INTERVAL: Duration = Duration::from_secs(60);
 
+/// Older versions never tell theirs.
+const VERSION_TIMEOUT: Duration = Duration::from_secs(10);
+
 pub(crate) struct NetInnerState {
     pub(crate) ms: Option<MessageSocket<NoitaOutbound, NoitaInbound>>,
     world: WorldManager,
@@ -96,6 +103,8 @@ pub(crate) struct NetInnerState {
     explosion_data: Vec<ExplosionData>,
     had_a_disconnect: bool,
     flags: FxHashSet<String>,
+    /// Peers that haven't told their version yet, and when they connected.
+    awaiting_version: FxHashMap<OmniPeerId, Instant>,
 }
 
 impl NetInnerState {
@@ -253,6 +262,14 @@ pub struct NetManager {
     pub players_sprite: Mutex<FxHashMap<OmniPeerId, (Option<WorldPos>, bool, bool, RgbaImage)>>,
     pub reset_map: AtomicBool,
     pub(crate) colors: Mutex<FxHashMap<u16, u32>>,
+    /// The saved run is from before runs had ids, so the game's save doesn't have one either.
+    adopt_untagged_run: AtomicBool,
+    /// Why we had to leave the lobby.
+    pub leave_reason: Mutex<Option<String>>,
+    /// Shown to the host.
+    pub notices: Mutex<Vec<String>>,
+    /// Set to save the host's side of the run now, cleared once that's done.
+    pub save_requested: Arc<AtomicBool>,
 }
 
 impl NetManager {
@@ -295,6 +312,10 @@ impl NetManager {
             no_chunkmap_to_players: AtomicBool::new(true),
             no_chunkmap: AtomicBool::new(true),
             colors: Default::default(),
+            adopt_untagged_run: Default::default(),
+            leave_reason: Default::default(),
+            notices: Default::default(),
+            save_requested: Default::default(),
         }
         .into()
     }
@@ -469,6 +490,7 @@ impl NetManager {
             had_a_disconnect: false,
             flags: self.init_settings.save_state.load().unwrap_or_default(),
             audio: audio_state,
+            awaiting_version: Default::default(),
         };
         let mut last_iter = Instant::now();
         let mut is_map_filled = false;
@@ -673,7 +695,8 @@ impl NetManager {
                 }
             }
             self.update_chunk_map(&mut state.world, &mut is_map_filled);
-            if last_save.elapsed() >= SAVE_INTERVAL {
+            self.check_version_timeouts(&mut state);
+            if self.save_requested.load(Ordering::Relaxed) || last_save.elapsed() >= SAVE_INTERVAL {
                 last_save = Instant::now();
                 self.save_in_background(&state);
             }
@@ -722,14 +745,15 @@ impl NetManager {
     /// Otherwise the run is only saved on an orderly exit.
     fn save_in_background(&self, state: &NetInnerState) {
         let save_state = &self.init_settings.save_state;
+        let save_requested = self.save_requested.clone();
         if !self.is_host() || !save_state.game_started() {
+            save_requested.store(false, Ordering::Relaxed);
             return;
         }
+        let was_requested = save_requested.load(Ordering::Relaxed);
         let ticket = save_state.ticket();
         let save_state = save_state.clone();
-        let run_info = RunInfo {
-            seed: self.settings.lock().unwrap().seed,
-        };
+        let (run_info, run_id) = self.run_info();
         let chunks = state.world.snapshot();
         let entities = state.des.snapshot();
         let flags = state.flags.clone();
@@ -738,7 +762,100 @@ impl NetManager {
             save_state.save_with_ticket(&entities, ticket);
             save_state.save_with_ticket(&flags, ticket);
             save_state.save_with_ticket(&run_info, ticket);
+            save_state.save_with_ticket(&run_id, ticket);
+            if was_requested {
+                save_requested.store(false, Ordering::Relaxed);
+            }
         });
+    }
+
+    fn run_info(&self) -> (RunInfo, RunId) {
+        let settings = self.settings.lock().unwrap();
+        (
+            RunInfo {
+                seed: settings.seed,
+            },
+            RunId(settings.run_id.clone()),
+        )
+    }
+
+    /// To be used by the host with the settings of a new lobby.
+    pub(crate) fn set_run_id(&self, settings: &mut GameSettings, is_saved_run: bool) {
+        let saved: Option<RunId> = is_saved_run
+            .then(|| self.init_settings.save_state.load())
+            .flatten();
+        self.adopt_untagged_run
+            .store(is_saved_run && saved.is_none(), Ordering::Relaxed);
+        settings.run_id = saved.unwrap_or_else(RunId::random).0;
+    }
+
+    /// Id of the run in this lobby, and whether a multiplayer save without an id belongs to it.
+    pub(crate) fn run_id(&self) -> (String, bool) {
+        (
+            self.settings.lock().unwrap().run_id.clone(),
+            self.adopt_untagged_run.load(Ordering::Relaxed),
+        )
+    }
+
+    fn send_start_game(&self, id: OmniPeerId) {
+        info!("Sending start game message");
+        self.send(
+            id,
+            &NetMsg::StartGame {
+                settings: self.settings.lock().unwrap().clone(),
+                init: true,
+            },
+            Reliability::Reliable,
+        );
+    }
+
+    fn handle_version(&self, state: &mut NetInnerState, src: OmniPeerId, version: String) {
+        if state.awaiting_version.remove(&src).is_none() {
+            return;
+        }
+        if version != Version::current().to_string() {
+            self.reject_version(src, version);
+        } else if self.is_host() {
+            self.send_start_game(src);
+        }
+    }
+
+    fn check_version_timeouts(&self, state: &mut NetInnerState) {
+        let timed_out: Vec<_> = state
+            .awaiting_version
+            .extract_if(|_, since| since.elapsed() >= VERSION_TIMEOUT)
+            .collect();
+        for (id, _) in timed_out {
+            self.reject_version(id, tr("version_unknown"));
+        }
+    }
+
+    fn reject_version(&self, id: OmniPeerId, version: String) {
+        warn!("{id} has a different version: {version}");
+        let current = Version::current().to_string();
+        if self.is_host() {
+            let name = self.nicknames.lock().unwrap().get(&id).cloned();
+            let text = tr_a(
+                "version_player_rejected",
+                &[
+                    ("name".to_string(), name.unwrap_or(id.to_string()).into()),
+                    ("remote_version".to_string(), version.into()),
+                    ("current_version".to_string(), current.into()),
+                ],
+            );
+            self.notices.lock().unwrap().push(text);
+            self.kick_list.lock().unwrap().push(id);
+        } else {
+            let text = tr_a(
+                "error_version_mismatch",
+                &[
+                    ("remote_version".to_string(), version.into()),
+                    ("current_version".to_string(), current.into()),
+                ],
+            );
+            *self.leave_reason.lock().unwrap() = Some(text);
+            self.back_out.store(true, Ordering::Relaxed);
+        }
     }
 
     fn handle_network_event(
@@ -752,16 +869,8 @@ impl NetManager {
                 self.broadcast(&NetMsg::Welcome, Reliability::Reliable);
                 info!("Peer connected {id}");
                 // Not to ourselves: it resets the world we've just loaded.
-                if self.is_host() && id != self.peer.my_id() {
-                    info!("Sending start game message");
-                    self.send(
-                        id,
-                        &NetMsg::StartGame {
-                            settings: self.settings.lock().unwrap().clone(),
-                            init: true,
-                        },
-                        Reliability::Reliable,
-                    );
+                if self.is_host() && id != self.peer.my_id() && self.peer.is_steam() {
+                    self.send_start_game(id);
                 }
                 if id != self.peer.my_id() {
                     // Create temporary appearance files for new player.
@@ -798,10 +907,21 @@ impl NetManager {
                         }
                     }
                 }
+                // Steam lobbies have the version in their data, so it's checked before joining.
+                // Sent after `PlayerColor`, which has our name.
+                if !self.peer.is_steam()
+                    && id != self.peer.my_id()
+                    && (self.is_host() || id == self.peer.host_id())
+                {
+                    state.awaiting_version.insert(id, Instant::now());
+                    let version = Version::current().to_string();
+                    self.send(id, &NetMsg::Version(version), Reliability::Reliable);
+                }
                 state.try_ms_write(&ws_encode_proxy("join", id.as_hex()));
             }
             omni::OmniNetworkEvent::PeerDisconnected(id) => {
                 state.try_ms_write(&ws_encode_proxy("leave", id.as_hex()));
+                state.awaiting_version.remove(&id);
                 state.world.handle_peer_left(id);
                 state.des.noita_disconnected(id);
                 state.try_ms_write(&NoitaInbound::ProxyToDes(ProxyToDes::RemoveEntities(
@@ -951,6 +1071,7 @@ impl NetManager {
                     );
                 }
             }
+            NetMsg::Version(version) => self.handle_version(state, src, version),
             NetMsg::Kick => self.back_out.store(true, Ordering::Relaxed),
             NetMsg::RemoteMsg(remote_message) => self.handle_remote_msg(state, src, remote_message),
             NetMsg::ForwardDesToProxy(des_to_proxy) => {
@@ -1072,6 +1193,11 @@ impl NetManager {
         let settings = self.settings.lock().unwrap();
         let def = DefaultSettings::default();
         state.try_ms_write(&ws_encode_proxy("seed", settings.seed));
+        state.try_ws_write_option("run_id", settings.run_id.as_str());
+        state.try_ws_write_option(
+            "adopt_untagged_run",
+            self.adopt_untagged_run.load(Ordering::Relaxed),
+        );
         let my_id = self.peer.my_id();
         state.try_ms_write(&ws_encode_proxy("peer_id", format!("{:016x}", my_id.0)));
         state.try_ms_write(&ws_encode_proxy(
@@ -1602,6 +1728,7 @@ impl NetManager {
                 settings.seed = rand::random();
             }
             info!("New seed: {}", settings.seed);
+            self.set_run_id(&mut settings, false);
             settings.progress =
                 crate::mod_manager::get_progress(self.init_settings.paths.noita_save.as_deref())
                     .unwrap_or_default();
@@ -1703,10 +1830,9 @@ pub enum LiquidType {
 impl Drop for NetManager {
     fn drop(&mut self) {
         if self.is_host() {
-            let run_info = RunInfo {
-                seed: self.settings.lock().unwrap().seed,
-            };
+            let (run_info, run_id) = self.run_info();
             self.init_settings.save_state.save(&run_info);
+            self.init_settings.save_state.save(&run_id);
             info!("Saved run info");
         } else {
             info!("Skip saving run info: not a host");

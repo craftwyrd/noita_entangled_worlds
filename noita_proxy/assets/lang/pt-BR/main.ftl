@@ -114,13 +114,6 @@ world-sync-is-pixel-sync-note = Nota: Sincronização de mundo refere a parte qu
 Higher-values-result-in-less-performance-impact = Valores maiores resultam em um impacto de desempenho menor.
 World-will-be-synced-every-this-many-frames = Mundo será sincronizado a cada esse tanto de frames.
 
-## Savestate
-
-New-game = Novo jogo
-Continue = Continuar
-savestate_desc = Estado de salvamento de uma partida anterior detectado. Você deseja continuar essa partida, ou iniciar um novo jogo (e resetar o progresso)?
-An-in-progress-run-has-been-detected = Uma partida em progresso foi detectada.
-
 ## Player appearance
 
 Gem = Gema

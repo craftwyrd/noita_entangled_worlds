@@ -56,12 +56,46 @@ fn remove_save_files(dir: &Path) {
     }
 }
 
+pub(crate) fn load_from<D: SaveStateEntry>(dir: &Path) -> Option<D> {
+    let path = dir.join(format!("{}.bit", D::FILENAME));
+    let data = fs::read(&path)
+        .inspect_err(|err| {
+            if err.kind() == io::ErrorKind::NotFound {
+                info!("No save for {}, no need to load anything", D::FILENAME)
+            } else {
+                warn!("Could not read {:?}: {err}", D::FILENAME)
+            }
+        })
+        .ok()?;
+    let data = lz4_flex::decompress_size_prepended(&data)
+        .inspect_err(|err| warn!("Could not decompress {:?}: {err}", D::FILENAME))
+        .ok()?;
+    bitcode::decode(&data)
+        .inspect_err(|err| error!("Could not decode {:?}: {err}", D::FILENAME))
+        .ok()
+}
+
+/// Identifies a run on all players' computers. The mod stores it in the game's save.
+///
+/// The seed can't be used for that, it may be set to a constant.
+#[derive(bitcode::Encode, bitcode::Decode)]
+pub(crate) struct RunId(pub String);
+
+impl RunId {
+    pub fn random() -> Self {
+        Self(format!("{:016x}", rand::random::<u64>()))
+    }
+}
+
+impl SaveStateEntry for RunId {
+    const FILENAME: &'static str = "run_id";
+}
+
 /// Allows persisting extra run state (like chunks). Cleared between runs.
 #[derive(Clone)]
 pub struct SaveState {
     inner: Arc<SaveStateInner>,
     path: PathBuf,
-    has_savestate: bool,
 }
 
 impl SaveState {
@@ -87,7 +121,6 @@ impl SaveState {
                 next_ticket: 0.into(),
                 written: Default::default(),
             }),
-            has_savestate,
         }
     }
 
@@ -132,22 +165,7 @@ impl SaveState {
     }
 
     pub(crate) fn load<D: SaveStateEntry>(&self) -> Option<D> {
-        let path = self.path_for_filename(D::FILENAME);
-        let data = fs::read(&path)
-            .inspect_err(|err| {
-                if err.kind() == io::ErrorKind::NotFound {
-                    info!("No save for {}, no need to load anything", D::FILENAME)
-                } else {
-                    warn!("Could not read {:?}: {err}", D::FILENAME)
-                }
-            })
-            .ok()?;
-        let data = lz4_flex::decompress_size_prepended(&data)
-            .inspect_err(|err| warn!("Could not decompress {:?}: {err}", D::FILENAME))
-            .ok()?;
-        bitcode::decode(&data)
-            .inspect_err(|err| error!("Could not decode {:?}: {err}", D::FILENAME))
-            .ok()
+        load_from(&self.path)
     }
 
     pub(crate) fn mark_game_started(&self) {
@@ -161,11 +179,6 @@ impl SaveState {
         written.min_ticket = self.ticket().0;
         remove_save_files(&self.path);
         fs::create_dir_all(&self.path).ok();
-    }
-
-    /// true if had a savestate initially.
-    pub(crate) fn has_savestate(&self) -> bool {
-        self.has_savestate
     }
 
     fn path_for_filename(&self, filename: &str) -> PathBuf {
