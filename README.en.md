@@ -133,7 +133,9 @@ Open them in the bottom right corner of the proxy's main screen. They are groupe
 
 - Backups are made automatically before the game starts and after it closes. The last 10 of each run are kept. Renamed ones are never removed automatically.
 - While playing, a backup is made every 10 minutes by default, and another 10 of these are kept for each run. Load one to continue after dying: the game then asks whether to restore the autosave, choose to restore it. In multiplayer, every player has to load their own backup. The interval and the switch are in the saves window. Backups follow Noita's own autosave (about every 3 minutes), so they can be slightly late.
+- To start a new run, click "Clear loaded save": the current save is moved into your saves, and the next lobby you create has a new world. If you are already in a lobby, the host can end the run there instead.
 - Loading a save stores the current one first. Close Noita before that.
+- Deleting a whole run, or its last backup, also deletes the current save in the game if it's of that run. Close Noita before that.
 - The host's backups include the multiplayer world. After loading one, create a lobby again to continue that run.
 - Only the run itself is affected, not your unlocks and stats.
 - Backups are in the `save_library` folder in the proxy's directory, click "Open folder" to see them. If you move the proxy, move this folder with it.

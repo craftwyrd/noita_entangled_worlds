@@ -134,6 +134,12 @@ pub(crate) fn group_by_run(entries: &[Entry]) -> Vec<Run> {
     runs
 }
 
+impl Run {
+    pub fn contains(&self, other: &RunSummary) -> bool {
+        self.entries.iter().any(|e| e.meta.info.is_same_run(other))
+    }
+}
+
 impl RunSummary {
     fn is_unknown(&self) -> bool {
         self.run_id.is_none() && self.session.is_none()
@@ -157,6 +163,13 @@ impl RunSummary {
 pub(crate) enum Prepared {
     CanContinue,
     NewRun,
+}
+
+/// Which files of a run are in use, other than its backups.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct InUse {
+    pub in_game: bool,
+    pub host_side: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -307,6 +320,49 @@ impl SaveLibrary {
         fs::remove_file(self.dir.join(format!("{}.ron", entry.id)))?;
         fs::remove_file(self.zip_path(&entry.id))?;
         Ok(())
+    }
+
+    /// Whether the run is in the game now, and whether the host's side that we have is of it.
+    pub fn in_use(&self, run: &Run) -> InUse {
+        let current = self.current().filter(|current| run.contains(current));
+        let host_side = RunSummary {
+            run_id: self.proxy_run_id(),
+            ..Default::default()
+        };
+        InUse {
+            in_game: current.is_some(),
+            host_side: run.contains(&host_side)
+                || current.is_some_and(|current| self.proxy_belongs_to(&current)),
+        }
+    }
+
+    /// Deletes the run everywhere, not only its backups: what is left in the game or of the host's
+    /// side would be stored again by the next lobby.
+    pub fn delete_run(&self, run: &Run) -> eyre::Result<()> {
+        let in_use = self.in_use(run);
+        // The most likely to fail, so it goes first.
+        if in_use.in_game {
+            self.replace_run(None)?;
+            self.empty_trash();
+        }
+        if in_use.host_side {
+            self.delete_proxy_files()?;
+        }
+        run.entries.iter().try_for_each(|entry| self.delete(entry))
+    }
+
+    /// Stores the current run, so that the next lobby and the game start a new one.
+    pub fn unload(&self) -> eyre::Result<()> {
+        self.backup(Kind::Stored)?;
+        self.store_lone_proxy()?;
+        self.replace_run(None)?;
+        self.empty_trash();
+        self.delete_proxy_files()?;
+        Ok(())
+    }
+
+    fn delete_proxy_files(&self) -> io::Result<()> {
+        self.proxy_files().iter().try_for_each(fs::remove_file)
     }
 
     fn proxy_files(&self) -> Vec<PathBuf> {
@@ -551,9 +607,7 @@ impl SaveLibrary {
         }
         self.replace_run(entry.meta.has_run.then(|| files.join("noita")).as_deref())?;
         if entry.meta.has_proxy {
-            for path in self.proxy_files() {
-                fs::remove_file(path)?;
-            }
+            self.delete_proxy_files()?;
             fs::create_dir_all(&self.proxy)?;
             for file in fs::read_dir(files.join("proxy"))? {
                 let file = file?;
@@ -1014,6 +1068,59 @@ mod tests {
         let entries = lib.entries();
         assert_eq!(entries.len(), 1);
         assert!(entries[0].meta.has_proxy && !entries[0].meta.has_run);
+        assert_eq!(player(&lib).unwrap(), "solo player");
+    }
+
+    #[test]
+    fn deleted_run_does_not_come_back() {
+        let lib = setup("delete_current");
+        play(&lib, None, "solo", "solo player");
+        lib.backup(Kind::Manual).unwrap();
+        play(&lib, Some("aa"), "coop", "host");
+        write_proxy(&lib, "aa");
+        lib.backup(Kind::Auto).unwrap();
+
+        let runs = group_by_run(&lib.entries());
+        lib.delete_run(&runs[1]).unwrap();
+        assert_eq!(player(&lib).unwrap(), "host");
+        assert!(lib.proxy_has_run());
+
+        lib.delete_run(&runs[0]).unwrap();
+        assert_eq!(lib.current(), None);
+        assert!(lib.save00().join("persistent/flags/unlock").exists());
+        assert!(!lib.prepare_host(false).unwrap());
+        assert_eq!(lib.prepare("bb", false).unwrap(), Prepared::NewRun);
+        assert!(lib.entries().is_empty());
+    }
+
+    #[test]
+    fn unloaded_run_is_stored_and_can_be_loaded() {
+        let lib = setup("unload");
+        play(&lib, Some("aa"), "coop", "host");
+        write_proxy(&lib, "aa");
+        lib.unload().unwrap();
+        assert_eq!(lib.current(), None);
+        assert!(!lib.proxy_has_run());
+        assert!(!lib.prepare_host(false).unwrap());
+        assert_eq!(lib.prepare("bb", false).unwrap(), Prepared::NewRun);
+        assert_eq!(kinds(&lib), [Kind::Stored]);
+
+        lib.load(&lib.entries()[0]).unwrap();
+        assert_eq!(player(&lib).unwrap(), "host");
+        assert_eq!(lib.proxy_run_id().as_deref(), Some("aa"));
+    }
+
+    #[test]
+    fn host_side_of_a_deleted_run_does_not_come_back() {
+        let lib = setup("delete_host_side");
+        play(&lib, Some("aa"), "coop", "host");
+        write_proxy(&lib, "aa");
+        lib.backup(Kind::Auto).unwrap();
+        play(&lib, None, "solo", "solo player");
+
+        lib.delete_run(&group_by_run(&lib.entries())[0]).unwrap();
+        assert!(!lib.prepare_host(false).unwrap());
+        assert!(lib.entries().is_empty());
         assert_eq!(player(&lib).unwrap(), "solo player");
     }
 

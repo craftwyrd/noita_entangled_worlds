@@ -72,6 +72,10 @@ pub(crate) enum JobDone {
     },
     Loaded,
     BackedUpRunningGame,
+    RemovedRun {
+        /// The host's side was of that run, so it's gone as well.
+        host_side: bool,
+    },
     Other,
 }
 
@@ -197,6 +201,9 @@ impl SaveManager {
                     done = Some(result);
                     if result == JobDone::BackedUpRunningGame {
                         self.last_timed_backup = Instant::now();
+                    }
+                    if result == (JobDone::RemovedRun { host_side: true }) {
+                        self.has_loaded_host_side_only = false;
                     }
                     self.refresh();
                 }
@@ -348,6 +355,7 @@ impl SaveManager {
         ui.add_space(6.0);
         ui.horizontal(|ui| {
             self.backup_button(ui);
+            self.unload_button(ui);
             if ui
                 .button(format!("{} ({})", tr("saves_open"), self.runs.len()))
                 .clicked()
@@ -395,6 +403,27 @@ impl SaveManager {
         }
     }
 
+    fn unload_button(&mut self, ui: &mut Ui) {
+        let enabled = self.current.is_some() && !self.is_noita_running && !self.is_busy();
+        let button = ui
+            .add_enabled(enabled, Button::new(tr("saves_unload")))
+            .on_hover_text(tr("saves_unload_desc"));
+        let button = if self.is_noita_running {
+            button.on_disabled_hover_text(tr("saves_close_game_first"))
+        } else {
+            button
+        };
+        if button.clicked() {
+            self.start_job(ui.ctx(), |library| {
+                if is_noita_running() {
+                    eyre::bail!(tr("saves_close_game_first"));
+                }
+                library.unload()?;
+                Ok(JobDone::RemovedRun { host_side: true })
+            });
+        }
+    }
+
     pub fn show_window(&mut self, ctx: &Context, timed_backup: &mut TimedBackupSettings) {
         let mut is_open = self.is_open;
         Window::new(tr("saves_title"))
@@ -412,6 +441,7 @@ impl SaveManager {
                             if ui.button(tr("saves_open_folder")).clicked() {
                                 self.edit(|library| open_folder(library.dir()));
                             }
+                            self.unload_button(ui);
                             self.backup_button(ui);
                         });
                     });
@@ -517,14 +547,34 @@ impl SaveManager {
         } else {
             ui.strong(&run.name);
         }
-        if let Some(current) = &self.current
-            && current.is_same_run(&run.info)
-        {
+        if self.is_current(run) {
             ui.colored_label(NOTE_COLOR, tr("saves_run_current"));
         }
     }
 
+    fn is_current(&self, run: &Run) -> bool {
+        self.current
+            .as_ref()
+            .is_some_and(|current| run.contains(current))
+    }
+
+    /// Also deletes the current save if it's of this run.
+    fn delete_run(&mut self, ctx: &Context, run: &Run) {
+        let run = run.clone();
+        self.start_job(ctx, move |library| {
+            let in_use = library.in_use(&run);
+            if (in_use.in_game || in_use.host_side) && is_noita_running() {
+                eyre::bail!(tr("saves_close_game_first"));
+            }
+            library.delete_run(&run)?;
+            Ok(JobDone::RemovedRun {
+                host_side: in_use.host_side,
+            })
+        });
+    }
+
     fn show_run(&mut self, ui: &mut Ui, run: &Run) {
+        let is_current = self.is_current(run);
         ui.horizontal(|ui| {
             if ui.button(format!("< {}", tr("saves_back"))).clicked() {
                 self.opened = None;
@@ -547,9 +597,14 @@ impl SaveManager {
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if !self.is_deleting_run {
+                    let desc = if is_current {
+                        "saves_delete_run_current_desc"
+                    } else {
+                        "saves_delete_run_desc"
+                    };
                     self.is_deleting_run = ui
                         .add_enabled(!self.is_busy(), Button::new(tr("saves_delete_run")))
-                        .on_hover_text(tr("saves_delete_run_desc"))
+                        .on_hover_text(tr(desc))
                         .clicked();
                     let button = Button::new(tr("saves_rename_run"));
                     if ui.add_enabled(!self.is_busy(), button).clicked() {
@@ -561,11 +616,15 @@ impl SaveManager {
                     self.is_deleting_run = false;
                 }
                 let count = run.entries.len().to_string();
-                let text = tr_a("saves_delete_run_confirm", &[arg("count", &count)]);
+                let key = if is_current {
+                    "saves_delete_run_current_confirm"
+                } else {
+                    "saves_delete_run_confirm"
+                };
+                let text = tr_a(key, &[arg("count", &count)]);
                 let button = Button::new(RichText::new(text).color(Color32::LIGHT_RED));
                 if ui.add_enabled(!self.is_busy(), button).clicked() {
-                    self.is_deleting_run = false;
-                    self.edit(|library| run.entries.iter().try_for_each(|e| library.delete(e)));
+                    self.delete_run(ui.ctx(), run);
                 }
             });
         });
@@ -586,12 +645,14 @@ impl SaveManager {
             .auto_shrink(false)
             .show(ui, |ui| {
                 for entry in &run.entries {
-                    self.show_entry(ui, entry);
+                    self.show_entry(ui, run, entry);
                 }
             });
     }
 
-    fn show_entry(&mut self, ui: &mut Ui, entry: &Entry) {
+    fn show_entry(&mut self, ui: &mut Ui, run: &Run, entry: &Entry) {
+        // Nothing is left of the run in the library without it.
+        let is_last = run.entries.len() == 1;
         let meta = &entry.meta;
         let can_change = !self.is_busy();
         ui.group(|ui| {
@@ -636,11 +697,19 @@ impl SaveManager {
                         if ui.button(tr("saves_cancel")).clicked() {
                             self.deleting = None;
                         }
-                        let text =
-                            RichText::new(tr("saves_delete_confirm")).color(Color32::LIGHT_RED);
+                        let key = if is_last && self.is_current(run) {
+                            "saves_delete_current_confirm"
+                        } else {
+                            "saves_delete_confirm"
+                        };
+                        let text = RichText::new(tr(key)).color(Color32::LIGHT_RED);
                         if ui.add_enabled(can_change, Button::new(text)).clicked() {
                             self.deleting = None;
-                            self.edit(|library| library.delete(entry));
+                            if is_last {
+                                self.delete_run(ui.ctx(), run);
+                            } else {
+                                self.edit(|library| library.delete(entry));
+                            }
                         }
                         return;
                     }

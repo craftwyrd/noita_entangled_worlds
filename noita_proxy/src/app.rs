@@ -1006,7 +1006,8 @@ impl App {
                 self.run_save_state = SaveState::new(self.paths.proxy_save_state());
                 self.saves.show_loaded_message();
             }
-            Some(JobDone::BackedUpRunningGame | JobDone::Other) | None => {}
+            Some(JobDone::BackedUpRunningGame | JobDone::RemovedRun { .. } | JobDone::Other)
+            | None => {}
         }
     }
 
