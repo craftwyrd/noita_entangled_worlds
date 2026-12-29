@@ -28,13 +28,13 @@ use std::{
 };
 use world::{NoitaWorldUpdate, WorldManager};
 
+use crate::lang::{tr, tr_a};
 use crate::lobby_code::LobbyKind;
 use crate::mod_manager::get_mods;
 use crate::net::world::world_model::chunk::{Pixel, PixelFlags};
 use crate::net::world::world_model::{ChunkCoord, ChunkData};
 use crate::paths::Paths;
 use crate::player_cosmetics::{PlayerPngDesc, create_player_png, get_player_skin};
-use crate::lang::{tr, tr_a};
 use crate::steam_helper::LobbyExtraData;
 use crate::{
     AudioSettings, DefaultSettings, GameSettings,

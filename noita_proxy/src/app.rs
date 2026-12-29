@@ -65,7 +65,7 @@ enum AppState {
     },
     ConnectedLobby {
         netman: NetManStopOnDrop,
-        noita_launcher: NoitaLauncher,
+        noita_launcher: Box<NoitaLauncher>,
     },
     Error {
         message: String,
@@ -357,11 +357,11 @@ impl App {
         let handle = netman.clone().start(player_path);
         self.state = AppState::ConnectedLobby {
             netman: NetManStopOnDrop(netman, Some(handle)),
-            noita_launcher: NoitaLauncher::new(
+            noita_launcher: Box::new(NoitaLauncher::new(
                 &self.paths,
                 self.args.launch_cmd.as_deref(),
                 self.steam_state.as_mut().ok(),
-            ),
+            )),
         };
         self.can_start_automatically = true;
     }

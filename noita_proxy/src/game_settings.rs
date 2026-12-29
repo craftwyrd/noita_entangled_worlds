@@ -429,10 +429,7 @@ impl GameSettings {
                         let mut temp = game_settings
                             .duplicate_items_only
                             .unwrap_or(def.duplicate_items_only);
-                        if ui
-                            .checkbox(&mut temp, tr("duplicate_items_only"))
-                            .changed()
-                        {
+                        if ui.checkbox(&mut temp, tr("duplicate_items_only")).changed() {
                             game_settings.duplicate_items_only = Some(temp)
                         }
                     });

@@ -499,10 +499,8 @@ fn perk_tile(ui: &mut Ui, perk: &Perk, size: Vec2, selected: bool, style: &TileS
     ui.painter()
         .rect(rect, 4.0, fill, stroke, StrokeKind::Inside);
 
-    let icon_rect = Rect::from_center_size(
-        pos2(rect.left() + 18.0, rect.center().y),
-        Vec2::splat(24.0),
-    );
+    let icon_rect =
+        Rect::from_center_size(pos2(rect.left() + 18.0, rect.center().y), Vec2::splat(24.0));
     Image::new(ImageSource::Bytes {
         uri: format!("bytes://perks/{}.png", perk.id).into(),
         bytes: Bytes::Static(perk.icon),
@@ -537,9 +535,7 @@ fn perk_tile(ui: &mut Ui, perk: &Perk, size: Vec2, selected: bool, style: &TileS
 #[cfg(test)]
 mod tests {
     use super::*;
-    use eframe::egui::{
-        CentralPanel, Event, Key, Modifiers, PointerButton, Pos2, RawInput, Shape,
-    };
+    use eframe::egui::{CentralPanel, Event, Key, Modifiers, PointerButton, Pos2, RawInput, Shape};
 
     #[test]
     fn list_editing_keeps_other_ids() {
@@ -615,7 +611,10 @@ mod tests {
             run_frame(ctx, enabled, list, vec![]);
         }
         let texts = run_frame(ctx, enabled, list, vec![]);
-        assert!(texts == run_frame(ctx, enabled, list, vec![]), "popup moved");
+        assert!(
+            texts == run_frame(ctx, enabled, list, vec![]),
+            "popup moved"
+        );
         let found = texts.iter().rev().find(|(found, _)| found == text);
         let pos = found.unwrap_or_else(|| panic!("{text} in {texts:?}")).1 + offset;
         let button = |pressed| Event::PointerButton {
