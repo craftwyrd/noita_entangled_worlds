@@ -48,6 +48,9 @@ pub(crate) enum Kind {
 pub(crate) struct Meta {
     pub kind: Kind,
     pub name: String,
+    /// Name of the whole run, the same in all of its backups.
+    #[serde(default)]
+    pub run_name: String,
     /// Seconds since the unix epoch.
     pub created: u64,
     /// Noita's files are included. Otherwise it's only the host's side of a run.
@@ -84,6 +87,7 @@ pub(crate) struct RunSummary {
 pub(crate) struct Run {
     /// From the newest backup that knows it.
     pub info: RunSummary,
+    pub name: String,
     /// Never empty, newest first.
     pub entries: Vec<Entry>,
 }
@@ -107,7 +111,14 @@ pub(crate) fn group_by_run(entries: &[Entry]) -> Vec<Run> {
         let find = |get: fn(&RunSummary) -> &Option<String>| {
             entries.iter().find_map(|e| get(&e.meta.info).clone())
         };
+        let name = entries
+            .iter()
+            .map(|e| &e.meta.run_name)
+            .find(|name| !name.is_empty())
+            .cloned()
+            .unwrap_or_default();
         runs.push(Run {
+            name,
             info: RunSummary {
                 run_id: find(|info| &info.run_id),
                 coop: entries.iter().any(|e| e.meta.info.coop),
@@ -282,6 +293,15 @@ impl SaveLibrary {
         self.write_meta(&entry)
     }
 
+    pub fn rename_run(&self, run: &Run, name: &str) -> eyre::Result<()> {
+        for entry in &run.entries {
+            let mut entry = entry.clone();
+            entry.meta.run_name = name.to_owned();
+            self.write_meta(&entry)?;
+        }
+        Ok(())
+    }
+
     pub fn delete(&self, entry: &Entry) -> eyre::Result<()> {
         // In this order: without the description it isn't listed.
         fs::remove_file(self.dir.join(format!("{}.ron", entry.id)))?;
@@ -330,7 +350,11 @@ impl SaveLibrary {
 
     /// Keeps the host's side of a run that isn't in the game now and wasn't saved with it.
     fn store_lone_proxy(&self) -> eyre::Result<()> {
-        if !self.proxy_has_run() || self.current().is_some_and(|run| self.proxy_belongs_to(&run)) {
+        if !self.proxy_has_run()
+            || self
+                .current()
+                .is_some_and(|run| self.proxy_belongs_to(&run))
+        {
             return Ok(());
         }
         let run_id = self.proxy_run_id();
@@ -374,7 +398,11 @@ impl SaveLibrary {
         let mut files = Vec::new();
         if has_run {
             for name in RUN_FILES {
-                collect_files(&self.save00().join(name), &format!("noita/{name}"), &mut files)?;
+                collect_files(
+                    &self.save00().join(name),
+                    &format!("noita/{name}"),
+                    &mut files,
+                )?;
             }
         }
         if has_proxy {
@@ -391,8 +419,7 @@ impl SaveLibrary {
                 e.meta.fingerprint == fingerprint
                     // Only a stored one is put back by `prepare`.
                     && !(kind == Kind::Stored && e.meta.kind == Kind::Manual)
-            })
-        {
+            }) {
             // Nothing has changed since then.
             let mut same = same.clone();
             if matches!(same.meta.kind, Kind::Auto | Kind::Timed) && kind == Kind::Stored {
@@ -417,11 +444,17 @@ impl SaveLibrary {
                 fs::remove_file(&tmp).ok();
             }
             written.wrap_err("could not write the backup")?;
+            let run_name = entries
+                .iter()
+                .find(|e| e.meta.info.is_same_run(&info) && !e.meta.run_name.is_empty())
+                .map(|e| e.meta.run_name.clone())
+                .unwrap_or_default();
             let entry = Entry {
                 id,
                 meta: Meta {
                     kind,
                     name: String::new(),
+                    run_name,
                     created: now.as_secs(),
                     has_run,
                     has_proxy,
@@ -1037,6 +1070,26 @@ mod tests {
         assert_eq!(runs[1].info.session.as_deref(), Some("solo"));
         assert!(runs.iter().all(|run| run.entries.len() == 2));
         assert!(runs.iter().all(|r| r.entries[0].id > r.entries[1].id));
+    }
+
+    #[test]
+    fn new_backups_keep_the_name_of_the_run() {
+        let lib = setup("run_name");
+        play(&lib, None, "solo", "1");
+        let first = lib.backup(Kind::Auto).unwrap().unwrap();
+        play(&lib, None, "other", "2");
+        lib.backup(Kind::Auto).unwrap();
+        let runs = group_by_run(&lib.entries());
+        lib.rename_run(&runs[1], "my run").unwrap();
+
+        play(&lib, None, "solo", "3");
+        lib.backup(Kind::Auto).unwrap();
+        lib.delete(&first).unwrap();
+        let runs = group_by_run(&lib.entries());
+        assert_eq!(runs[0].name, "my run");
+        assert_eq!(runs[0].entries.len(), 1);
+        assert_eq!(runs[0].entries[0].meta.kind, Kind::Auto);
+        assert_eq!(runs[1].name, "");
     }
 
     #[test]

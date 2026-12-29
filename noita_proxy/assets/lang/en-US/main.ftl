@@ -147,6 +147,7 @@ saves_load_desc = Switch to this save. The current one is stored here first.
 saves_loaded = Loaded.
 saves_loaded_autosave = Loaded. The game will ask whether to restore the autosave, choose to restore it.
 saves_open_folder = Open folder
+saves_rename_run = Rename run
 saves_delete_run = Delete run
 saves_delete_run_desc = Deletes all backups of this run. The current save in the game isn't affected.
 saves_delete_run_confirm = Confirm deleting all backups ({ $count })

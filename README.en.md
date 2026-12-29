@@ -129,7 +129,7 @@ When the host creates a lobby, the previous run is continued if it's the current
 
 ### Saves
 
-Open them in the bottom right corner of the proxy's main screen. They are grouped by run. Click a run to see its backups from different times, and load, rename or delete them. You can also delete the whole run.
+Open them in the bottom right corner of the proxy's main screen. They are grouped by run. Click a run to see its backups from different times, and load, rename or delete them. You can also rename or delete the whole run.
 
 - Backups are made automatically before the game starts and after it closes. The last 10 of each run are kept. Renamed ones are never removed automatically.
 - While playing, a backup is made every 10 minutes by default, and another 10 of these are kept for each run. Load one to continue after dying: the game then asks whether to restore the autosave, choose to restore it. In multiplayer, every player has to load their own backup. The interval and the switch are in the saves window. Backups follow Noita's own autosave (about every 3 minutes), so they can be slightly late.

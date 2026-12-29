@@ -29,6 +29,8 @@ use crate::{
 };
 
 const RUNNING_CHECK_INTERVAL: Duration = Duration::from_secs(1);
+/// Has to fit next to the buttons.
+const MAX_NAME_LENGTH: usize = 24;
 const NOTE_COLOR: Color32 = Color32::from_rgb(230, 190, 90);
 
 /// The game saves its progress every 3 minutes, there is nothing new to back up in between.
@@ -89,6 +91,8 @@ pub(crate) struct SaveManager {
     /// The last backup of the running game, or when it was started.
     last_timed_backup: Instant,
     renaming: Option<(String, String)>,
+    /// New name of the opened run.
+    renaming_run: Option<String>,
     deleting: Option<String>,
     /// Whether deleting all backups of the opened run has to be confirmed.
     is_deleting_run: bool,
@@ -112,6 +116,7 @@ impl SaveManager {
             last_running_check: None,
             last_timed_backup: Instant::now(),
             renaming: None,
+            renaming_run: None,
             deleting: None,
             is_deleting_run: false,
             has_recovered: false,
@@ -154,6 +159,7 @@ impl SaveManager {
             return;
         }
         self.renaming = None;
+        self.renaming_run = None;
         self.deleting = None;
         self.is_deleting_run = false;
         self.start_unnoticed_job(ctx, job);
@@ -294,7 +300,10 @@ impl SaveManager {
                 ui.colored_label(Color32::LIGHT_GREEN, text);
             }
             Some(Err(err)) => {
-                ui.colored_label(Color32::LIGHT_RED, tr_a("saves_error", &[arg("error", err)]));
+                ui.colored_label(
+                    Color32::LIGHT_RED,
+                    tr_a("saves_error", &[arg("error", err)]),
+                );
             }
             None => {}
         }
@@ -345,6 +354,7 @@ impl SaveManager {
             {
                 self.refresh();
                 self.opened = None;
+                self.renaming_run = None;
                 self.is_deleting_run = false;
                 self.is_open = true;
             }
@@ -480,7 +490,14 @@ impl SaveManager {
         });
         let last = time_ago(run.entries[0].meta.created);
         let last = tr_a("saves_last_backup", &[arg("time", &last)]);
-        ui.weak(format!("{}  {last}", details(&run.info)).trim());
+        let mut parts = Vec::new();
+        if !run.name.is_empty() {
+            parts.push(run_started(&run.info));
+        }
+        parts.push(details(&run.info));
+        parts.push(last);
+        parts.retain(|part| !part.is_empty());
+        ui.weak(parts.join("  "));
         let names: Vec<_> = run
             .entries
             .iter()
@@ -495,7 +512,11 @@ impl SaveManager {
     fn show_run_title(&self, ui: &mut Ui, run: &Run) {
         let is_host = run.entries.iter().any(|e| e.meta.has_proxy);
         run_tag(ui, &run.info, is_host);
-        ui.strong(run_started(&run.info));
+        if run.name.is_empty() {
+            ui.strong(run_started(&run.info));
+        } else {
+            ui.strong(&run.name);
+        }
         if let Some(current) = &self.current
             && current.is_same_run(&run.info)
         {
@@ -508,12 +529,21 @@ impl SaveManager {
             if ui.button(format!("< {}", tr("saves_back"))).clicked() {
                 self.opened = None;
                 self.renaming = None;
+                self.renaming_run = None;
                 self.deleting = None;
                 self.is_deleting_run = false;
             }
-            self.show_run_title(ui, run);
-            if let Some(seed) = &run.info.seed {
-                ui.weak(tr_a("saves_seed", &[arg("seed", seed)]));
+            if let Some(name) = &mut self.renaming_run {
+                match name_edit(ui, name) {
+                    NameEdit::Editing => {}
+                    NameEdit::Cancelled => self.renaming_run = None,
+                    NameEdit::Done(name) => {
+                        self.renaming_run = None;
+                        self.edit(|library| library.rename_run(run, &name));
+                    }
+                }
+            } else {
+                self.show_run_title(ui, run);
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if !self.is_deleting_run {
@@ -521,6 +551,10 @@ impl SaveManager {
                         .add_enabled(!self.is_busy(), Button::new(tr("saves_delete_run")))
                         .on_hover_text(tr("saves_delete_run_desc"))
                         .clicked();
+                    let button = Button::new(tr("saves_rename_run"));
+                    if ui.add_enabled(!self.is_busy(), button).clicked() {
+                        self.renaming_run = Some(run.name.clone());
+                    }
                     return;
                 }
                 if ui.button(tr("saves_cancel")).clicked() {
@@ -535,6 +569,16 @@ impl SaveManager {
                 }
             });
         });
+        let mut parts = Vec::new();
+        if !run.name.is_empty() {
+            parts.push(run_started(&run.info));
+        }
+        if let Some(seed) = &run.info.seed {
+            parts.push(tr_a("saves_seed", &[arg("seed", seed)]));
+        }
+        if !parts.is_empty() {
+            ui.weak(parts.join("  "));
+        }
         ui.weak(tr("saves_auto_desc"));
         ui.add_space(4.0);
         ScrollArea::vertical()
@@ -559,16 +603,15 @@ impl SaveManager {
                         if let Some((id, name)) = &mut self.renaming
                             && *id == entry.id
                         {
-                            let edit = ui.add(TextEdit::singleline(name).desired_width(180.0));
-                            if edit.lost_focus() {
-                                let name = name.trim().to_owned();
-                                let is_cancelled = ui.input(|i| i.key_pressed(Key::Escape));
-                                self.renaming = None;
-                                if !is_cancelled && name != meta.name {
-                                    self.edit(|library| library.rename(entry, name));
+                            match name_edit(ui, name) {
+                                NameEdit::Editing => {}
+                                NameEdit::Cancelled => self.renaming = None,
+                                NameEdit::Done(name) => {
+                                    self.renaming = None;
+                                    if name != meta.name {
+                                        self.edit(|library| library.rename(entry, name));
+                                    }
                                 }
-                            } else {
-                                edit.request_focus();
                             }
                         } else if meta.name.is_empty() {
                             ui.strong(date_time(meta.created));
@@ -693,6 +736,28 @@ fn run_tag(ui: &mut Ui, run: &RunSummary, is_host: bool) {
         (tr("saves_tag_solo"), Color32::from_rgb(160, 210, 140))
     };
     ui.colored_label(color, text);
+}
+
+enum NameEdit {
+    Editing,
+    Cancelled,
+    Done(String),
+}
+
+fn name_edit(ui: &mut Ui, name: &mut String) -> NameEdit {
+    let edit = ui.add(
+        TextEdit::singleline(name)
+            .desired_width(180.0)
+            .char_limit(MAX_NAME_LENGTH),
+    );
+    if !edit.lost_focus() {
+        edit.request_focus();
+        NameEdit::Editing
+    } else if ui.input(|i| i.key_pressed(Key::Escape)) {
+        NameEdit::Cancelled
+    } else {
+        NameEdit::Done(name.trim().to_owned())
+    }
 }
 
 fn kind_tag(ui: &mut Ui, kind: Kind) {
