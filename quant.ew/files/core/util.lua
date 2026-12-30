@@ -425,13 +425,11 @@ local function serialize_phys_component(phys_component)
 end
 
 -- The multiplier for carrying a per-frame quantity from a peer running at
--- `from_fps` to one running at `to_fps`. player_sync.update_fps stores
--- math.min(60, math.floor(fps + 0.5)): its first sample is frames-since-launch
--- over seconds-since-launch, which rounds to 0 on a peer that has spent most of
--- its life not drawing frames, and it is nan if two samples land in the same
--- real-world millisecond. Either of those in the denominator gives inf or nan,
--- which then gets written into a lifetime or a velocity, so fall back to
--- carrying the quantity over unscaled.
+-- `from_fps` to one running at `to_fps`. player_sync.update_fps keeps the value
+-- between 1 and 60, but it can still be missing, or nan if two samples land in
+-- the same real-world millisecond. A bad value or a 0 in the denominator gives
+-- inf or nan, which then gets written into a lifetime or a velocity, so fall
+-- back to carrying the quantity over unscaled.
 function util.fps_ratio(from_fps, to_fps)
     if from_fps ~= nil and to_fps ~= nil and from_fps > 0 and to_fps > 0 then
         return from_fps / to_fps

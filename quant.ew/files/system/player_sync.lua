@@ -167,7 +167,9 @@ local function update_fps()
     local current_frame = GameGetFrameNum()
     local current_time = GameGetRealWorldTimeSinceStarted()
     local fps = (current_frame - fps_last_frame) / (current_time - fps_last_update_time)
-    ctx.my_player.fps = math.min(60, math.floor(fps + 0.5))
+    -- At least 1: after a pause of 8 seconds or more this rounds to 0, and ewext
+    -- divides by it, which puts inf/nan into the velocities of remote entities.
+    ctx.my_player.fps = math.max(1, math.min(60, math.floor(fps + 0.5)))
     fps_last_frame = current_frame
     fps_last_update_time = current_time
 end
